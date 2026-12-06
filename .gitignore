@@ -4,3 +4,4 @@ __pycache__/
 data/raw/
 *.pdf
 .DS_Store
+data/
