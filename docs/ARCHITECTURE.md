@@ -1,6 +1,6 @@
 # Kiến trúc: bộ quan sát + mô-đun AI (bản thiết kế, 2026-12-06)
 
-Trạng thái: THIẾT KẾ, chưa lập trình, chưa có kết quả. Thay cho đề xuất ở OBSERVER.md mục 5 (mạng nhỏ hơn, đầu ra đơn giản hơn).
+Trạng thái: THIẾT KẾ, chưa lập trình, chưa có kết quả. Thay cho đề xuất ở OBSERVER.md mục 5 (mạng nhỏ, chia nhánh theo dải gió, đầu ra đơn giản hơn).
 
 ## 0. Toàn cảnh
 
@@ -81,19 +81,33 @@ Nó KHÔNG ước lượng vị trí, không thay bộ lọc, không chạy lúc
 
 Chuẩn hoá bằng hằng số cố định (không theo từng chuyến).
 
-**Kiến trúc:**
+**Kiến trúc: thân chung + nhánh theo dải gió** (ý của tác giả, 2026-12-06).
 
-| Tầng | Vào -> ra | Số tham số |
-|---|---|---|
-| Tích chập 1 chiều, cửa sổ 7, bước 2, ReLU | 6 -> 16 kênh | 688 |
-| Tích chập 1 chiều, cửa sổ 5, bước 2, ReLU | 16 -> 24 | 1 944 |
-| Tích chập 1 chiều, cửa sổ 5, bước 2, ReLU | 24 -> 32 | 3 872 |
-| Gộp theo thời gian: trung bình và lớn nhất | 32 -> 64 | 0 |
-| Ghép vectơ tổng, tầng đầy đủ, ReLU | 78 -> 32 | 2 528 |
-| Tầng ra | 32 -> 13 | 429 |
-| **Tổng** | | **9 461** |
+Thân chung đọc chuỗi; phần quyết định chia thành 9 nhánh, mỗi nhánh lo một dải gió nền rộng 2 m/s, các dải chồng nhau 1 m/s:
 
-Gộp theo thời gian cho phép chuỗi dài ngắn tuỳ ý. Tầm nhìn của tầng tích chập cuối khoảng 7 s, đủ thấy một cơn gió giật.
+| Nhánh | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|
+| Dải gió nền [m/s] | 0–2 | 1–3 | 2–4 | 3–5 | 4–6 | 5–7 | 6–8 | 7–9 | 8–10 |
+
+Chọn nhánh bằng tốc độ gió $W = \lVert\hat w_{LS}\rVert$ do Khối 1 đo, KHÔNG do mạng tự đoán. Vì các dải chồng nhau, $W$ luôn nằm trong hai nhánh kề nhau; đầu ra là trung bình có trọng số của hai nhánh đó, trọng số tam giác theo khoảng cách tới tâm dải:
+
+$$y = \sum_j \alpha_j(W)\,y_j, \qquad \alpha_j(W) = \max\big(0,\ 1 - |W - c_j|\big), \quad c_j = 1, 2, \dots, 9$$
+
+Ví dụ $W$ = 4,3 m/s: nhánh 3–5 (tâm 4) nặng 0,7; nhánh 4–6 (tâm 5) nặng 0,3. Nhờ vậy kết quả không nhảy bậc khi gió ở mép dải, và sai số nhỏ của $W$ không làm chọn nhầm hẳn nhánh. $W$ < 1 dùng nhánh 1, $W$ > 9 dùng nhánh 9.
+
+| Phần | Tầng | Vào -> ra | Số tham số |
+|---|---|---|---|
+| Thân chung | Tích chập 1 chiều, cửa sổ 7, bước 2, ReLU | 6 -> 16 kênh | 688 |
+| | Tích chập 1 chiều, cửa sổ 5, bước 2, ReLU | 16 -> 24 | 1 944 |
+| | Tích chập 1 chiều, cửa sổ 5, bước 2, ReLU | 24 -> 32 | 3 872 |
+| | Gộp theo thời gian: trung bình và lớn nhất; ghép vectơ tổng | 32 -> 78 | 0 |
+| Mỗi nhánh | Tầng đầy đủ, ReLU | 78 -> 32 | 2 528 |
+| | Tầng ra | 32 -> 13 | 429 |
+| **Tổng** | thân 6 504 + 9 nhánh × 2 957 | | **33 117** |
+
+Khi bay chỉ tính thân và 2 nhánh. Bộ nhớ khoảng 130 kB. Gộp theo thời gian cho phép chuỗi dài ngắn tuỳ ý; tầm nhìn của tầng tích chập cuối khoảng 7 s, đủ thấy một cơn gió giật.
+
+Huấn luyện: cả mạng cùng lúc, với đúng phép trộn ở trên; mỗi nhánh chỉ nhận tín hiệu sửa từ các chuyến có gió trong dải của nó, thân chung học từ mọi chuyến.
 
 **Ra** (13 số) và ràng buộc an toàn:
 
@@ -116,11 +130,11 @@ $$\mathcal L = \sum_\tau \Big[ e_\tau^\top S_\tau^{-1} e_\tau + \log\det S_\tau 
 
   $\Sigma_w$ là độ bất định của gió ngay lúc bàn giao, $q_w$ là tốc độ nó lớn lên. Mạng bị phạt cả khi quá tự tin lẫn khi quá dè dặt.
 - Gió đo thật (MoTUS, PIANO, Hartheim) chỉ dùng để kiểm tra.
-- Số mẫu: dự kiến 20 000 chuyến huấn luyện + 2 000 kiểm tra; chốt bằng đường cong học (2 000, 5 000, 10 000, 20 000).
+- Số mẫu: dự kiến 20 000 chuyến huấn luyện + 2 000 kiểm tra, gió nền rải đều 0–10 m/s nên mỗi nhánh thấy khoảng 4 000 chuyến; chốt bằng đường cong học (2 000, 5 000, 10 000, 20 000).
 - Dải gió nền: mỗi chuyến một mức gió nền, gió dao động quanh mức đó; mức gió nền thay đổi giữa các chuyến (0–10 m/s). Mạng nhận mức gió do Khối 1 đo làm đầu vào, nên không phải đoán hôm đó gió mạnh hay yếu.
-- Phép thử "rộng hay hẹp": huấn luyện một mạng chỉ với gió nền 6–9 m/s và một mạng với 0–10 m/s (cùng số mẫu trong dải 6–9), rồi thử cả hai trên ngày gió 6–9 và ngày gió khác. Nếu mạng rộng kém rõ trong dải 6–9 thì đổi sang nhiều mạng hẹp chọn theo mức gió Khối 1 đo.
+- Phép thử kiến trúc: so mạng chia nhánh theo dải gió với mạng một nhánh duy nhất (cùng dữ liệu, cùng thân), theo từng dải gió. Nếu chia nhánh không hơn thì báo đúng như vậy.
 
-**Chi phí khi bay:** một lần suy luận, dưới 10 nghìn phép nhân-cộng mỗi mẫu, vài mili giây trên vi điều khiển; bộ nhớ khoảng 40 kB.
+**Chi phí khi bay:** một lần suy luận (thân + 2 nhánh), cỡ vài chục mili giây trên vi điều khiển (ước lượng, chưa đo); bộ nhớ khoảng 130 kB.
 
 ## 3. Khối 3: bàn giao cho bộ lọc nền
 
