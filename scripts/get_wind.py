@@ -1,0 +1,228 @@
+"""Tải 3 bộ gió đo thật, chọn ngẫu nhiên một số ngày (hạt giống cố định) và nén gọn.
+
+Bộ:   motus    MoTUS, EPFL Lausanne, đô thị, máy đo 7, 20 Hz          Zenodo 1033386
+      hartheim Hartheim DE-Har, trên tán rừng, 27 m, 20 Hz (năm 2025)  Zenodo 18709856
+      piano    PIANO EC_Centre, mái nhà Innsbruck, 42,8 m, 10 Hz       Zenodo 5795431
+Tất cả CC BY 4.0. Chi tiết: docs/WIND_DATA.md.
+
+Dùng: python scripts/get_wind.py [motus hartheim piano] [--out data/wind]
+Biến môi trường WIND_MAX_FILES=n: chỉ xử lý n file nguồn đầu của mỗi ngày (để thử nhanh).
+
+Kết quả: <out>/<bộ>/<yyyy-mm-dd>.npz
+  ned_cms  int16 (86400*fs, 3): gió thổi VỀ bắc, đông, xuống [cm/s] trên lưới thời gian đều UTC;
+           ô thiếu = -32768
+  fs       tần số lấy mẫu [Hz]
+Hướng tuyệt đối dựa trên góc lắp do nơi công bố ghi; thí nghiệm không phụ thuộc hướng tuyệt đối.
+"""
+import argparse
+import datetime as dt
+import io
+import json
+import os
+import pathlib
+import random
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+import zipfile
+
+import numpy as np
+
+SEED = 20261206
+N_DAYS = {"motus": 10, "piano": 10, "hartheim": 10}   # hartheim: 2 tháng x 5 ngày
+MISSING = -32768
+MAXF = int(os.environ.get("WIND_MAX_FILES", "0"))
+Z = "https://zenodo.org/api/records/{}/files/{}/content"
+
+
+def grid(fs):
+    return np.full((86400 * fs, 3), MISSING, dtype=np.int16)
+
+
+def put(g, idx, ned):
+    """Ghi các mẫu (m/s) vào lưới tại chỉ số idx; bỏ mẫu hỏng hoặc ngoài ngày."""
+    idx = np.asarray(idx)
+    ned = np.asarray(ned, dtype=float)
+    ok = (idx >= 0) & (idx < len(g)) & np.isfinite(ned).all(axis=1) & (np.abs(ned) < 100).all(axis=1)
+    g[idx[ok]] = np.round(ned[ok] * 100).astype(np.int16)
+
+
+def csat_to_ned(u, v, w, azimuth_deg):
+    """Trục máy đo Campbell CSAT3 -> NED. Hướng gió thổi TỚI = azimuth - atan2(v, u)."""
+    u, v, w = (np.asarray(x, dtype=float) for x in (u, v, w))
+    toward = np.deg2rad(azimuth_deg + 180.0) - np.arctan2(v, u)
+    s = np.hypot(u, v)
+    return np.stack([s * np.cos(toward), s * np.sin(toward), -w], axis=1)
+
+
+def save(out, name, day, g, fs):
+    d = out / name
+    d.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(d / f"{day}.npz", ned_cms=g, fs=fs)
+    valid = (g[:, 0] != MISSING).mean()
+    print(f"{name} {day}: hợp lệ {100 * valid:.1f} %", flush=True)
+
+
+# ---------------------------------------------------------------- MoTUS
+def motus(out, rng):
+    api = "https://zenodo.org/api/records/1033386"
+    keys = sorted(f["key"] for f in json.load(urllib.request.urlopen(api))["files"])
+    for key in sorted(rng.sample(keys, N_DAYS["motus"])):
+        day = dt.date.fromisoformat(key[:10])
+        if (out / "motus" / f"{day}.npz").exists():
+            continue
+        member = f"{day:%d%m%y}anem7_20Hz.txt"
+        with tempfile.TemporaryDirectory() as tmp:
+            arc = pathlib.Path(tmp) / "d.7z"
+            urllib.request.urlretrieve(Z.format(1033386, key), arc)
+            if subprocess.run(["bsdtar", "-xf", str(arc), "-C", tmp, member]).returncode:
+                print(f"motus {day}: thiếu {member}", flush=True)
+                continue
+            t0 = dt.datetime.combine(day, dt.time())
+            idx, rows, last, k = [], [], None, 0
+            with open(pathlib.Path(tmp) / member, errors="replace") as f:
+                for n, line in enumerate(f):
+                    if MAXF and n > MAXF * 36000:
+                        break
+                    p = line.split(",")
+                    try:
+                        d, s, w = float(p[1]), float(p[2]), float(p[3])
+                        sec = int((dt.datetime.strptime(p[7], "%d.%m.%Y %H:%M:%S") - t0).total_seconds())
+                    except (ValueError, IndexError):
+                        continue
+                    k = k + 1 if sec == last else 0      # thứ tự mẫu trong giây
+                    last = sec
+                    if k < 20:
+                        th = np.deg2rad(d)               # d: hướng gió thổi TỚI
+                        idx.append(sec * 20 + k)
+                        rows.append((-s * np.cos(th), -s * np.sin(th), -w))
+        g = grid(20)
+        put(g, idx, rows)
+        save(out, "motus", day, g, 20)
+
+
+# ---------------------------------------------------------------- PIANO EC_Centre
+class HttpFile:
+    """File chỉ đọc qua HTTP Range, để mở zip từ xa mà không tải cả gói."""
+
+    def __init__(self, url):
+        r = urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-0"}))
+        self.url, self.n, self.p = r.url, int(r.headers["Content-Range"].split("/")[1]), 0
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.p
+
+    def seek(self, o, w=0):
+        self.p = o if w == 0 else self.p + o if w == 1 else self.n + o
+        return self.p
+
+    def read(self, k=-1):
+        if k < 0:
+            k = self.n - self.p
+        if k == 0 or self.p >= self.n:
+            return b""
+        rq = urllib.request.Request(self.url, headers={"Range": f"bytes={self.p}-{min(self.n, self.p + k) - 1}"})
+        b = urllib.request.urlopen(rq).read()
+        self.p += len(b)
+        return b
+
+
+def piano(out, rng, azimuth=129.0, fs=10):
+    z = zipfile.ZipFile(HttpFile(Z.format(5795431, "EC_Centre.zip")))
+    names = [i.filename for i in z.infolist() if i.filename.endswith(".csv")]
+    by_day = {}
+    for n in names:                      # ..._yyyymmdd_HHMM.csv, giờ là CUỐI khoảng 30 phút
+        end = dt.datetime.strptime(n[-17:-4], "%Y%m%d_%H%M")
+        by_day.setdefault((end - dt.timedelta(minutes=15)).date(), []).append(n)
+    full = sorted(d for d, v in by_day.items() if len(v) >= 46)
+    for day in sorted(rng.sample(full, N_DAYS["piano"])):
+        if (out / "piano" / f"{day}.npz").exists():
+            continue
+        g = grid(fs)
+        t0 = dt.datetime.combine(day, dt.time())
+        for n in sorted(by_day[day])[: MAXF or None]:
+            lines = z.read(n).decode(errors="replace").splitlines()[2:]
+            idx, uvw = [], []
+            for ln in lines:
+                p = ln.split(",")
+                try:
+                    t = dt.datetime.strptime(p[0], "%Y-%m-%d %H:%M:%S.%f") if "." in p[0] else dt.datetime.strptime(p[0], "%Y-%m-%d %H:%M:%S")
+                    uvw.append((float(p[1]), float(p[2]), float(p[3])))
+                    idx.append(round((t - t0).total_seconds() * fs))
+                except (ValueError, IndexError):
+                    continue
+            if uvw:
+                a = np.asarray(uvw)
+                put(g, idx, csat_to_ned(a[:, 0], a[:, 1], a[:, 2], azimuth))
+        save(out, "piano", day, g, fs)
+
+
+# ---------------------------------------------------------------- Hartheim
+def hartheim(out, rng, azimuth=300.0, fs=20, year=2025):
+    months = sorted(rng.sample(range(1, 13), 2))
+    for m in months:
+        ndays = (dt.date(year + (m == 12), m % 12 + 1, 1) - dt.date(year, m, 1)).days
+        days = sorted(dt.date(year, m, d) for d in rng.sample(range(1, ndays + 1), N_DAYS["hartheim"] // 2))
+        todo = [d for d in days if not (out / "hartheim" / f"{d}.npz").exists()]
+        if not todo:
+            continue
+        grids = {d: grid(fs) for d in todo}
+        seen = {d: 0 for d in todo}
+        resp = urllib.request.urlopen(Z.format(18709856, f"{year}-{m:02d}.tar.gz"))
+        with tarfile.open(fileobj=resp, mode="r|gz") as tf:    # đọc theo dòng chảy, không lưu gói
+            for mem in tf:
+                base = os.path.basename(mem.name)
+                if not base.endswith(".ghg"):
+                    continue
+                try:
+                    start = dt.datetime.strptime(base[:17], "%Y-%m-%dT%H%M%S")
+                except ValueError:
+                    continue
+                day = start.date()
+                if day > todo[-1]:
+                    break
+                if day not in grids or (MAXF and seen[day] >= MAXF):
+                    if MAXF and all(v >= MAXF for v in seen.values()):
+                        break
+                    continue
+                seen[day] += 1
+                zz = zipfile.ZipFile(io.BytesIO(tf.extractfile(mem).read()))
+                data = next(n for n in zz.namelist() if n.endswith(".data") and "biomet" not in n)
+                t0 = dt.datetime.combine(day, dt.time(), dt.timezone.utc).timestamp()
+                cols, idx, uvw = None, [], []
+                for ln in zz.read(data).decode(errors="replace").splitlines():
+                    p = ln.split("\t")
+                    if p[0] == "DATAH":
+                        cols = [p.index(c) for c in ("Seconds", "Nanoseconds", "U (m/s)", "V (m/s)", "W (m/s)")]
+                    elif p[0] == "DATA" and cols:
+                        try:
+                            t = int(p[cols[0]]) + int(p[cols[1]]) * 1e-9
+                            uvw.append((float(p[cols[2]]), float(p[cols[3]]), float(p[cols[4]])))
+                            idx.append(round((t - t0) * fs))
+                        except (ValueError, IndexError):
+                            continue
+                if uvw:
+                    a = np.asarray(uvw)
+                    put(grids[day], idx, csat_to_ned(a[:, 0], a[:, 1], a[:, 2], azimuth))
+        for d in todo:
+            save(out, "hartheim", d, grids[d], fs)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("sets", nargs="*", default=["motus", "piano", "hartheim"])
+    ap.add_argument("--out", default="data/wind")
+    a = ap.parse_args()
+    out = pathlib.Path(a.out)
+    for name in a.sets:
+        rng = random.Random(f"{SEED}-{name}")       # mỗi bộ một dòng ngẫu nhiên riêng, lặp lại được
+        {"motus": motus, "piano": piano, "hartheim": hartheim}[name](out, rng)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

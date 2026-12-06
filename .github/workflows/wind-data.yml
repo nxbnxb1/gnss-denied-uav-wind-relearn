@@ -1,18 +1,14 @@
 name: wind-data
-# Tải gió MoTUS từ Zenodo, nén gọn và lưu vào cache của Actions.
-# Các workflow thí nghiệm lấy lại bằng actions/cache/restore với restore-keys: motus-anem7-
+# Tải 3 bộ gió (MoTUS, PIANO EC_Centre, Hartheim), nén gọn, thống kê, lưu vào cache của Actions.
+# Workflow thí nghiệm lấy lại bằng actions/cache/restore với restore-keys: wind-v1-
 on:
   workflow_dispatch:
-    inputs:
-      days:
-        description: "Số ngày tải thêm trong lần chạy này (0 = tất cả)"
-        default: "0"
 permissions:
   contents: read
 jobs:
-  motus:
+  fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,10 +16,19 @@ jobs:
           python-version: "3.12"
       - uses: actions/cache@v4
         with:
-          path: data/wind/motus
-          key: motus-anem7-${{ github.run_id }}
-          restore-keys: motus-anem7-
+          path: data/wind
+          key: wind-v1-${{ github.run_id }}
+          restore-keys: wind-v1-
       - run: sudo apt-get install -y -q libarchive-tools
       - run: pip install -q -r requirements.txt
-      - run: python scripts/get_motus.py --days "${{ inputs.days }}"
-      - run: ls data/wind/motus | wc -l && du -sh data/wind/motus
+      - run: python scripts/get_wind.py piano
+      - run: python scripts/get_wind.py motus
+      - run: python scripts/get_wind.py hartheim
+      - run: |
+          python scripts/wind_stats.py | tee wind_stats.md
+          cat wind_stats.md >> "$GITHUB_STEP_SUMMARY"
+          du -sh data/wind/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wind-stats
+          path: wind_stats.md
