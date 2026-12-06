@@ -94,6 +94,49 @@ Hệ quả quan trọng của (5): thứ quyết định quãng đường là **
 - Hình tròn mũi theo tiếp tuyến là hình đơn giản nhất mà đạt mức cao nhất.
 - Giá trị tuyệt đối phụ thuộc các giả định chưa có nguồn (σ gió giật, τ, tiên nghiệm). Chỉ nên tin thứ hạng, và phải kiểm lại bằng mô phỏng.
 
+## 4b. Lưới tốc độ theo lý thuyết (2026-12-06)
+
+`scripts/speed_grid.py`. Pha C là hình tròn mũi theo tiếp tuyến, 120 s. Ở pha D sai số vị trí gồm hai phần: sai số tham số (lớn dần theo $T$) và gió đổi chậm (bước ngẫu nhiên $q$ = 0,05 m/s/√s, lớn dần theo $T^{1{,}5}$):
+
+$$e(T)^2 = T^2\,\mathrm{tr}(G J^{-1} G^\top) + \tfrac{2}{3}\,q^2 T^3, \qquad L^* = V_D \cdot T^*,\ \ e(T^*) = W/2$$
+
+### W = 100 m: L* dự đoán [m]
+
+| Gió nền | Tốc độ bay hình | Bay mù 2 m/s | 5 m/s | 8 m/s | 11 m/s |
+|---|---|---|---|---|---|
+| 2 m/s | 2 m/s | 110 | 211 | 227 | 225 |
+| 2 m/s | 5 m/s | 90 | 271 | 343 | 329 |
+| 2 m/s | 8 m/s | 70 | 238 | 441 | 500 |
+| 5 m/s | 2 m/s | 106 | 217 | 246 | vượt giới hạn |
+| 5 m/s | 5 m/s | 91 | 262 | 348 | vượt giới hạn |
+| 5 m/s | 8 m/s | 72 | 236 | 426 | vượt giới hạn |
+| 8 m/s | 2 m/s | 106 | 218 | vượt giới hạn | vượt giới hạn |
+| 8 m/s | 5 m/s | 91 | 260 | vượt giới hạn | vượt giới hạn |
+| 8 m/s | 8 m/s | 73 | 235 | vượt giới hạn | vượt giới hạn |
+
+### W = 200 m: L* dự đoán [m]
+
+| Gió nền | Tốc độ bay hình | Bay mù 2 m/s | 5 m/s | 8 m/s | 11 m/s |
+|---|---|---|---|---|---|
+| 2 m/s | 2 m/s | 209 | 412 | 450 | 449 |
+| 2 m/s | 5 m/s | 176 | 518 | 669 | 652 |
+| 2 m/s | 8 m/s | 138 | 461 | 840 | 972 |
+| 5 m/s | 2 m/s | 204 | 422 | 488 | vượt giới hạn |
+| 5 m/s | 5 m/s | 177 | 502 | 679 | vượt giới hạn |
+| 5 m/s | 8 m/s | 142 | 456 | 816 | vượt giới hạn |
+| 8 m/s | 2 m/s | 203 | 424 | vượt giới hạn | vượt giới hạn |
+| 8 m/s | 5 m/s | 177 | 498 | vượt giới hạn | vượt giới hạn |
+| 8 m/s | 8 m/s | 144 | 456 | vượt giới hạn | vượt giới hạn |
+
+"Vượt giới hạn": có hướng bay vào mà tốc độ so với không khí vượt 14,7 m/s.
+
+Đọc bảng:
+- **Bay mù nhanh thì đi xa hơn**, nếu pha C bay ở cùng tốc độ đó.
+- **Mỗi cột, ô tốt nhất nằm ở hàng có tốc độ bay hình bằng tốc độ bay mù.** Sai số hệ số cản, gió và độ lệch triệt tiêu nhau tốt nhất ở đúng tốc độ khí đã hiệu chỉnh.
+- Bay hình chậm rồi bay mù nhanh thì gần như không được lợi (hàng 2 m/s: 211 → 227 → 225 m).
+- Trần tốc độ do gió quyết định: gió 5 m/s thì bay mù tối đa khoảng 8 m/s; gió 8 m/s thì khoảng 5 m/s.
+- Đây là lý thuyết với cản bậc nhất. Cản thật có thêm phần bậc hai, có thể làm đổi mức lợi; phải kiểm bằng mô phỏng.
+
 ## 5. Mô-đun AI (đề xuất)
 
 **Vai trò.** Bình phương tối thiểu ở mục 3 coi gió nền là hằng và nhiễu là Gauss. Gió thật thì không vậy. Mô-đun AI sửa ba thứ mà công thức đóng không làm được:
