@@ -202,11 +202,12 @@ def gnss_phase(pattern, T_C, V_D, truth, wind, st):
     return st
 
 
-def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND, stop=True):
+def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND, stop=True, turn=None):
     """Fly straight without GNSS, steering on the filter's own position. Returns distances and times at which the
     true position error first exceeds each half corridor width (censored at T_BLIND).
     model: AI module that keeps reporting the wind from the sensor log; rec: Recorder to continue (a copy is made
-    by the caller when it must not be shared)."""
+    by the caller when it must not be shared). turn = (time [s], heading change [rad], new speed [m/s]): one change
+    of heading and speed inside the denied zone; the distance is then the path length flown."""
     q, c, sensors = copy.deepcopy(state["q"]), copy.deepcopy(state["c"]), copy.deepcopy(state["sensors"])
     c.hold_xy = True
     d = np.array([np.cos(psi_d), np.sin(psi_d)])
@@ -214,6 +215,7 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
     p_sp, v_sp, a_sp = np.array([0, 0, -ALT]), np.array([V_D * d[0], V_D * d[1], 0.0]), np.zeros(3)
     acc = np.zeros(3); gyr = np.zeros(3)
     out = {}
+    path0, t0b = 0.0, 0.0
     t_h = state["t_h"]
     n = int(round(t_max / DT))
     if model is not None:
@@ -221,7 +223,12 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
     R_mid = None
     for k in range(n):
         tb = k * DT
-        p_sp[:2] = p0_est + V_D * tb * d
+        if turn is not None and k == int(round(turn[0] / DT)):
+            p0_est, path0, t0b = p0_est + V_D * tb * d, V_D * tb, tb
+            psi_d, V_D = psi_d + turn[1], turn[2]
+            d = np.array([np.cos(psi_d), np.sin(psi_d)])
+            v_sp[:2] = V_D * d
+        p_sp[:2] = p0_est + V_D * (tb - t0b) * d
         f_cmd, _ = c(q, p_sp, v_sp, a_sp, psi_d, DT, nav=(ekf.x[IP], ekf.x[IV]))
         acc += q.step(f_cmd, wind(t_h + tb), DT)
         gyr += q.om
