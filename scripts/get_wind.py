@@ -38,7 +38,7 @@ MAXF = int(os.environ.get("WIND_MAX_FILES", "0"))
 Z = "https://zenodo.org/api/records/{}/files/{}/content"
 
 
-def fetch(url, headers=None, tries=8):
+def fetch(url, headers=None, tries=14):
     """urlopen có thử lại: Zenodo thỉnh thoảng trả lỗi 5xx hoặc 429."""
     import time
     for k in range(tries):
@@ -48,7 +48,7 @@ def fetch(url, headers=None, tries=8):
             if k == tries - 1:
                 raise
             print(f"  thử lại ({k + 1}) sau lỗi: {e}", flush=True)
-            time.sleep(min(120, 5 * 2 ** k))
+            time.sleep(min(300, 5 * 2 ** k))
 
 
 def grid(fs):
