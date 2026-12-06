@@ -75,8 +75,10 @@ class Controller:
     KP_RATE = np.array([12.0, 12.0, 6.0])      # 1/s
     RATE_MAX = np.deg2rad(220)
 
-    def __init__(self):
+    def __init__(self, hold_xy=True):
         self.i_vel = np.zeros(3)
+        if not hold_xy:                                          # chỉ bám vận tốc ngang, không kéo về vị trí
+            self.KP_POS = np.array([0.0, 0.0, 1.0])
 
     def __call__(self, q, p_sp, v_sp, a_sp, psi_sp, dt):
         v_cmd = v_sp + self.KP_POS * (p_sp - q.p)
@@ -102,11 +104,11 @@ class Controller:
         return ALLOC_INV @ np.concatenate([[T], tau]), sat
 
 
-def fly(ref, wind, T, dt=0.004, alt=50.0):
+def fly(ref, wind, T, dt=0.004, alt=50.0, hold_xy=True):
     """Bay theo quỹ đạo ref(t) -> (p, v, a, psi) ngang 2 chiều, giữ độ cao alt. wind(t) -> vectơ 3 chiều NED.
     Trả về nhật kí (mỗi bước): t, p, v, v_ref, p_ref, psi, tilt, tốc độ khí, lực riêng hệ thân, lực rotor, chạm giới hạn."""
     p0, v0, _, psi0 = ref(0.0)
-    q, c = Quad([*p0, -alt], [*v0, 0.0], psi0), Controller()
+    q, c = Quad([*p0, -alt], [*v0, 0.0], psi0), Controller(hold_xy)
     n = int(T / dt)
     log = {k: [] for k in ("t", "p", "v", "p_ref", "v_ref", "psi", "tilt", "airspeed", "sf", "f", "sat")}
     for k in range(n):

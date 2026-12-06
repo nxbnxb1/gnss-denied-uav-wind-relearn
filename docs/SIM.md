@@ -22,16 +22,34 @@ PID nhiều tầng loại chuẩn, chỉ là công cụ để bám quỹ đạo:
 
 Mọi hệ số điều khiển là lựa chọn thiết kế. Bộ điều khiển hiện dùng trạng thái thật; khi có bộ lọc sẽ đổi sang trạng thái ước lượng.
 
-## Bay thử hình lượn quét tốc độ (120 s, bỏ 5 s đầu)
+## Bay hình khi không biết trước gió (120 s, bỏ 5 s đầu)
 
-| Gió nền | Tốc độ đặt | Tốc độ bay được | Sai tốc độ RMS | Lệch vị trí RMS / lớn nhất | Nghiêng lớn nhất | Rotor lớn nhất |
+Gió là ngẫu nhiên và máy bay chưa biết gió khi bắt đầu bay hình, nên lệnh bay phải GIỐNG NHAU cho mọi ngày gió:
+tốc độ đặt quét 2 -> 14 m/s, chỉ bám vận tốc (không kéo về vị trí). Đoạn ngược gió máy bay chạm giới hạn nghiêng 45°
+và tự bay chậm lại; đoạn xuôi gió bay đủ tốc độ đặt.
+
+| Gió nền | Tốc độ đặt | Tốc độ đất bay được | Tốc độ khí bay được | Nghiêng lớn nhất | Thời gian chạm giới hạn nghiêng | Vùng bay rộng | Rotor lớn nhất |
+|---|---|---|---|---|---|---|---|
+| 0 m/s | 2–14 m/s | 2,2–12,5 | 2,2–12,5 | 37° | 0 % | 187 m | 46 % |
+| 2 m/s | 2–14 | 1,9–12,8 | 0,0–14,1 | 44° | 0 % | 187 m | 51 % |
+| 5 m/s | 2–14 | 1,4–13,1 | 1,1–14,7 | 45° | 6 % | 182 m | 52 % |
+| 8 m/s | 2–14 | 1,1–13,2 | 3,7–15,0 | 45° | 10 % | 182 m | 54 % |
+
+L* lý thuyết [m] (W = 100 m) tính trên quỹ đạo bay được thật, so với hình lập khi biết trước gió (OBSERVER.md mục 4c):
+
+| Gió nền | Cách lập hình bay | Bay mù 2 m/s | 5 | 8 | 11 | 14 |
 |---|---|---|---|---|---|---|
-| 0 m/s | 2–14 m/s | 2,0–14,3 | 0,42 m/s | 1,7 / 2,5 m | 44° | 51 % |
-| 2 m/s | 2–13 | 1,9–13,3 | 0,41 | 1,6 / 3,4 | 45° | 52 % |
-| 5 m/s | 2–10,5 | 1,7–10,9 | 0,44 | 1,3 / 2,4 | 43° | 51 % |
-| 8 m/s | 2–6,5 | 1,5–7,0 | 0,61 | 1,3 / 2,4 | 45° | 51 % |
+| 0 m/s | không biết gió | 100 | 277 | 451 | 573 | 635 |
+| 0 m/s | biết trước gió | 100 | 277 | 459 | 602 | 685 |
+| 2 m/s | không biết gió | 98 | 268 | 441 | 562 | – |
+| 2 m/s | biết trước gió | 98 | 269 | 441 | 569 | – |
+| 5 m/s | không biết gió | 98 | 262 | 429 | – | – |
+| 5 m/s | biết trước gió | 96 | 263 | 414 | – | – |
+| 8 m/s | không biết gió | 98 | 259 | – | – | – |
+| 8 m/s | biết trước gió | 100 | 260 | – | – | – |
 
-Hình quét tốc độ bay được thật: giới hạn là góc nghiêng (lực cản), rotor mới dùng nửa lực tối đa.
+Kết luận: không cần biết gió để lập hình bay; kết quả gần như bằng nhau. Khi không gió máy bay mới đạt 12,5 trong 14 m/s
+đặt (bộ điều khiển bám vận tốc bị trễ, chưa bù trước lực cản), nên cột 11 và 14 m/s thấp hơn 5–7 %.
 
 ## Chưa có
 

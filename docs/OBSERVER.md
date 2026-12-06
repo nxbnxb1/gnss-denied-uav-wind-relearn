@@ -186,6 +186,8 @@ L* dự đoán [m], W = 100 m, 120 s bay hình, so với hình tròn một tốc
 
 Nhận xét: một hình quét duy nhất đạt 85–100 % mức tốt nhất ở mọi tốc độ bay mù, không cần biết trước sẽ bay mù ở tốc độ nào. Hình một tốc độ chỉ tốt khi khớp tốc độ bay mù, lệch thì mất tới một nửa. Hạn chế: Fisher vẫn dùng cản bậc nhất; cần mô phỏng để xác nhận.
 
+Bảng trên hạ tốc độ đỉnh theo gió đã biết. Thực tế không biết trước gió: dùng một lệnh 2–14 m/s cho mọi ngày, máy bay tự chậm lại khi ngược gió; kết quả gần như bằng (docs/SIM.md).
+
 ## 5. Mô-đun AI (đề xuất)
 
 **Vai trò.** Bình phương tối thiểu ở mục 3 coi gió nền là hằng và nhiễu là Gauss. Gió thật thì không vậy. Mô-đun AI sửa ba thứ mà công thức đóng không làm được:
