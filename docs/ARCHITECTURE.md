@@ -81,9 +81,7 @@ Nó KHÔNG ước lượng vị trí, không thay bộ lọc, không chạy lúc
 
 Chuẩn hoá bằng hằng số cố định (không theo từng chuyến).
 
-Hình: [figures/ai_architecture.drawio](figures/ai_architecture.drawio) (mở bằng draw.io), bản xem nhanh [figures/ai_architecture.svg](figures/ai_architecture.svg); sinh bằng `scripts/make_fig_ai.py`.
-
-![Kiến trúc mô-đun AI](figures/ai_architecture.svg)
+Hình: [figures/ai_architecture.pdf](figures/ai_architecture.pdf), sinh bằng `scripts/make_fig_ai.py` (cần matplotlib).
 
 **Kiến trúc: thân chung + nhánh theo dải gió** (ý của tác giả, 2026-12-06).
 

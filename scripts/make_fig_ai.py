@@ -1,85 +1,102 @@
-"""Sinh hình kiến trúc mô-đun AI: docs/figures/ai_architecture.drawio (mở bằng draw.io) và .svg (xem nhanh).
-Dùng: python scripts/make_fig_ai.py"""
-import html
+"""Vẽ hình kiến trúc mô-đun AI theo kiểu hình mạng nơ-ron trong bài báo: docs/figures/ai_architecture.pdf
+Cần matplotlib. Dùng: python scripts/make_fig_ai.py [thư_mục_png_xem_thử]"""
 import pathlib
+import sys
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, Polygon, Rectangle
+
+plt.rcParams.update({"font.family": "DejaVu Sans", "mathtext.fontset": "cm", "pdf.fonttype": 42, "font.size": 9})
 OUT = pathlib.Path(__file__).parent.parent / "docs" / "figures"
-BLUE, GREEN, ORANGE, GREY, YELLOW, PURPLE = ("#dae8fc", "#6c8ebf"), ("#d5e8d4", "#82b366"), ("#ffe6cc", "#d79b00"), ("#f5f5f5", "#999999"), ("#fff2cc", "#d6b656"), ("#e1d5e7", "#9673a6")
+C_IN, C_CONV, C_VEC, C_SIDE, C_ON, C_OFF = "#9ecae1", "#a1d99b", "#74c476", "#fdd0a2", "#fd8d3c", "#e6e6e6"
+C_D, C_S, C_Q, EDGE = "#bcbddc", "#9e9ac8", "#756bb1", "#404040"
 
-# id: (x, y, w, h, màu, chữ)   None = chỉ có chữ
-B = {
-    "t_in": (20, 20, 250, 30, None, "<b>VÀO (từ Khối 1, cuối lúc bay hình)</b>"),
-    "t_tr": (320, 20, 220, 30, None, "<b>THÂN CHUNG</b> (6 504 tham số)"),
-    "t_br": (590, 20, 210, 30, None, "<b>9 NHÁNH theo dải gió</b><br>(mỗi nhánh 2 957 tham số)"),
-    "t_out": (1080, 20, 280, 30, None, "<b>RA (13 số)</b>"),
-    "seq": (20, 70, 250, 130, BLUE, "<b>Chuỗi 5 Hz, n × 6</b><br>phần dư r_x, r_y<br>tốc độ khí û_x, û_y<br>sin ψ, cos ψ<br>(n = 150…1500 mẫu)"),
-    "vec": (20, 330, 250, 110, BLUE, "<b>Vectơ tổng, 14 số</b><br>6 số của Khối 1 (gió, cản, lệch)<br>độ bất định của 6 số đó<br>thời lượng bay hình, RMS phần dư"),
-    "W": (850, 320, 180, 80, BLUE, "<b>Tốc độ gió W</b><br>do Khối 1 suy ra<br>(ví dụ 4,3 m/s)"),
-    "c1": (320, 70, 220, 50, GREEN, "Tích chập 1 chiều, cửa sổ 7, bước 2<br>6 → 16 kênh, ReLU"),
-    "c2": (320, 140, 220, 50, GREEN, "Tích chập 1 chiều, cửa sổ 5, bước 2<br>16 → 24 kênh, ReLU"),
-    "c3": (320, 210, 220, 50, GREEN, "Tích chập 1 chiều, cửa sổ 5, bước 2<br>24 → 32 kênh, ReLU"),
-    "pool": (320, 280, 220, 50, GREEN, "Gộp theo thời gian<br>trung bình + lớn nhất → 64 số"),
-    "cat": (320, 360, 220, 50, GREEN, "Ghép với vectơ tổng → 78 số"),
-    "b1": (590, 70, 210, 46, GREY, "Nhánh 1: gió 0–2 m/s<br>78 → 32 → 13"),
-    "d1": (590, 120, 210, 24, None, "⋮  (nhánh 2, 3)"),
-    "b4": (590, 150, 210, 46, ORANGE, "<b>Nhánh 4: gió 3–5 m/s</b><br>78 → 32 → 13"),
-    "b5": (590, 215, 210, 46, ORANGE, "<b>Nhánh 5: gió 4–6 m/s</b><br>78 → 32 → 13"),
-    "d2": (590, 265, 210, 24, None, "⋮  (nhánh 6, 7, 8)"),
-    "b9": (590, 295, 210, 46, GREY, "Nhánh 9: gió 8–10 m/s<br>78 → 32 → 13"),
-    "mix": (850, 160, 180, 100, YELLOW, "<b>Trộn 2 nhánh kề</b><br>y = α₄·y₄ + α₅·y₅<br>α = 1 − |W − tâm dải|<br>(ví dụ 0,7 và 0,3)"),
-    "o1": (1080, 70, 280, 90, PURPLE, "<b>Độ dịch Δ (6 số)</b><br>θ = θ_K1 + 2·σ_K1·tanh(Δ)<br>dịch tối đa 2 lần độ bất định của Khối 1"),
-    "o2": (1080, 180, 280, 90, PURPLE, "<b>Hệ số nới s (6 số)</b><br>Σ = D·P_K1·D,  D = diag(eˢ)<br>nới từ 0,5 đến 8 lần"),
-    "o3": (1080, 290, 280, 90, PURPLE, "<b>Tốc độ đổi của gió q (1 số)</b><br>q = 0,01 + softplus(·)<br>tối đa 0,5 m/s/√s"),
-    "k3": (1410, 170, 160, 110, BLUE, "<b>Khối 3</b><br>nạp θ, Σ, q<br>vào bộ lọc nền<br>trước khi bay mù"),
-    "note": (320, 440, 720, 50, None, "<i>Màu cam: hai nhánh đang dùng khi W = 4,3 m/s.<br>Nhánh khác (xám) không chạy. Mạng trả về 0 ⇒ kết quả đúng bằng Khối 1.</i>"),
-}
-# (nguồn, đích, nhãn, nét đứt)
-E = [("seq", "c1", "", 0), ("c1", "c2", "", 0), ("c2", "c3", "", 0), ("c3", "pool", "", 0), ("pool", "cat", "", 0), ("vec", "cat", "", 0),
-     ("cat", "b1", "", 1), ("cat", "b4", "", 0), ("cat", "b5", "", 0), ("cat", "b9", "", 1),
-     ("b4", "mix", "0,7", 0), ("b5", "mix", "0,3", 0), ("W", "mix", "chọn nhánh", 0),
-     ("mix", "o1", "", 0), ("mix", "o2", "", 0), ("mix", "o3", "", 0), ("o1", "k3", "", 0), ("o2", "k3", "", 0), ("o3", "k3", "", 0)]
+fig, ax = plt.subplots(figsize=(11.5, 4.3))
+ax.set_xlim(0, 11.5); ax.set_ylim(0, 4.3); ax.axis("off"); ax.set_aspect("equal")
+YC = 2.45                                                   # trục giữa của luồng chính
 
 
-def drawio():
-    c = ['<mxfile host="app.diagrams.net"><diagram name="Mô-đun AI" id="ai"><mxGraphModel dx="1600" dy="700" grid="1" gridSize="10" page="1" pageWidth="1600" pageHeight="520"><root><mxCell id="0"/><mxCell id="1" parent="0"/>']
-    for k, (x, y, w, h, col, txt) in B.items():
-        st = "text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=12;" if col is None else \
-            f"rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor={col[0]};strokeColor={col[1]};"
-        c.append(f'<mxCell id="{k}" value="{html.escape(txt)}" style="{st}" vertex="1" parent="1"><mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry"/></mxCell>')
-    for i, (s, t, lab, dash) in enumerate(E):
-        st = "edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;" + ("dashed=1;strokeColor=#999999;" if dash else "")
-        c.append(f'<mxCell id="e{i}" value="{html.escape(lab)}" style="{st}" edge="1" parent="1" source="{s}" target="{t}"><mxGeometry relative="1" as="geometry"/></mxCell>')
-    c.append("</root></mxGraphModel></diagram></mxfile>")
-    (OUT / "ai_architecture.drawio").write_text("\n".join(c), encoding="utf-8")
+def cuboid(x, w, h, col, d=0.16):
+    """Khối đặc trưng: cao = độ dài chuỗi, rộng = số kênh."""
+    y = YC - h / 2
+    ax.add_patch(Polygon([(x, y + h), (x + d, y + h + d), (x + w + d, y + h + d), (x + w, y + h)], fc=col, ec=EDGE, lw=0.7, alpha=0.75))
+    ax.add_patch(Polygon([(x + w, y), (x + w + d, y + d), (x + w + d, y + h + d), (x + w, y + h)], fc=col, ec=EDGE, lw=0.7, alpha=0.55))
+    ax.add_patch(Rectangle((x, y), w, h, fc=col, ec=EDGE, lw=0.7))
 
 
-def svg():
-    import re
-    o = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 520" font-family="Helvetica, Arial, sans-serif" font-size="12">',
-         '<defs><marker id="a" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 z" fill="#333"/></marker></defs><rect width="1600" height="520" fill="white"/>']
-    for s, t, lab, dash in E:
-        xs, ys, ws, hs = B[s][:4]; xt, yt, wt, ht = B[t][:4]
-        if abs((xs + ws / 2) - (xt + wt / 2)) < 5:                         # cùng cột: nối dọc
-            p = (xs + ws / 2, ys + hs, xt + wt / 2, yt) if ys < yt else (xs + ws / 2, ys, xt + wt / 2, yt + ht)
-        else:
-            p = (xs + ws, ys + hs / 2, xt, yt + ht / 2)
-        o.append(f'<line x1="{p[0]}" y1="{p[1]}" x2="{p[2]}" y2="{p[3]}" stroke="{"#999" if dash else "#333"}" stroke-width="1.3" {"stroke-dasharray=\'5,4\'" if dash else ""} marker-end="url(#a)"/>')
-        if lab:
-            o.append(f'<text x="{(p[0] + p[2]) / 2 + (38 if p[0] == p[2] else 0)}" y="{(p[1] + p[3]) / 2 + (4 if p[0] == p[2] else -5)}" text-anchor="middle" font-size="11" fill="#333">{lab}</text>')
-    for x, y, w, h, col, txt in B.values():
-        if col:
-            o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="8" fill="{col[0]}" stroke="{col[1]}" stroke-width="1.3"/>')
-        lines = txt.split("<br>")
-        y0 = y + h / 2 - (len(lines) - 1) * 8 + 4
-        for i, ln in enumerate(lines):
-            bold, ital = "<b>" in ln, "<i>" in txt
-            ln = html.escape(re.sub(r"</?[bi]>", "", ln))
-            o.append(f'<text x="{x + w / 2}" y="{y0 + 16 * i}" text-anchor="middle" {"font-weight=\'bold\'" if bold else ""} {"font-style=\'italic\'" if ital else ""}>{ln}</text>')
-    o.append("</svg>")
-    (OUT / "ai_architecture.svg").write_text("\n".join(o), encoding="utf-8")
+def arrow(p, q, lab="", dy=0.12, **kw):
+    ax.add_patch(FancyArrowPatch(p, q, arrowstyle="-|>", mutation_scale=9, lw=0.9, color=EDGE, shrinkA=0, shrinkB=0, **kw))
+    if lab:
+        ax.text((p[0] + q[0]) / 2, (p[1] + q[1]) / 2 + dy, lab, ha="center", va="bottom", fontsize=7.5)
 
 
-if __name__ == "__main__":
-    OUT.mkdir(exist_ok=True)
-    drawio(); svg()
-    print("đã ghi", OUT)
+def below(x, txt, y=0.55, **kw):
+    ax.text(x, y, txt, ha="center", va="top", fontsize=8, **kw)
+
+
+# --- thân chung: chuỗi vào và 3 tầng tích chập ---
+blocks = [(0.45, 0.10, 2.9, C_IN, r"$n \times 6$"), (1.55, 0.22, 2.3, C_CONV, r"$\frac{n}{2} \times 16$"),
+          (2.75, 0.32, 1.7, C_CONV, r"$\frac{n}{4} \times 24$"), (4.00, 0.42, 1.1, C_CONV, r"$\frac{n}{8} \times 32$")]
+for x, w, h, col, lab in blocks:
+    cuboid(x, w, h, col)
+    ax.text(x + w / 2 + 0.08, YC + h / 2 + 0.24, lab, ha="center", va="bottom", fontsize=11)
+for (x0, w0, *_), (x1, *_), lab in zip(blocks, blocks[1:], ("Conv1D\n7, bước 2", "Conv1D\n5, bước 2", "Conv1D\n5, bước 2")):
+    arrow((x0 + w0 + 0.2, YC), (x1 - 0.05, YC), lab)
+below(0.5, "Chuỗi lúc\nbay hình")
+below(2.9, "Thân chung (6 504 tham số)", fontweight="bold")
+
+# --- gộp theo thời gian, ghép vectơ tổng ---
+arrow((4.62, YC), (5.25, YC), "Gộp\nTB + max")
+ax.add_patch(Rectangle((5.28, YC - 0.55), 0.16, 1.3, fc=C_VEC, ec=EDGE, lw=0.7))
+ax.add_patch(Rectangle((5.28, YC - 0.85), 0.16, 0.3, fc=C_SIDE, ec=EDGE, lw=0.7))
+ax.text(5.36, YC + 0.82, "64", ha="center", va="bottom")
+ax.text(5.36, YC - 0.90, "14", ha="center", va="top")
+arrow((5.36, 0.95), (5.36, YC - 1.12))
+below(5.36, "14 số tóm tắt\ntừ Khối 1", y=0.9)
+
+# --- 9 nhánh ---
+X0, WB, HB, GAP = 6.35, 1.05, 0.24, 0.07
+tops = {}
+for j in range(9):
+    y = YC + 1.36 - j * (HB + GAP) - HB
+    on = j in (3, 4)
+    ax.add_patch(FancyBboxPatch((X0, y), WB, HB, boxstyle="round,pad=0,rounding_size=0.06", fc=C_ON if on else C_OFF, ec=EDGE, lw=0.7))
+    ax.text(X0 + WB / 2, y + HB / 2, f"{j}–{j + 2} m/s", ha="center", va="center", fontsize=7.5, color="black" if on else "#777777",
+            fontweight="bold" if on else "normal")
+    tops[j] = y + HB / 2
+for j in (3, 4):
+    arrow((5.5, YC - 0.05), (X0 - 0.04, tops[j]))
+ax.text(X0 + WB / 2, YC + 1.44, r"9 nhánh FC $78 \to 32 \to 13$", ha="center", va="bottom", fontsize=8.5)
+below(X0 + WB / 2, "Mỗi nhánh một dải gió\n(2 957 tham số)", fontweight="bold")
+
+# --- trộn hai nhánh kề ---
+XS = 8.45
+ax.add_patch(Circle((XS, YC - 0.05), 0.17, fc="white", ec=EDGE, lw=1.0))
+ax.text(XS, YC - 0.05, r"$\Sigma$", ha="center", va="center", fontsize=10)
+arrow((X0 + WB + 0.03, tops[3]), (XS - 0.16, YC + 0.02), r"$\alpha_4 = 0{,}7$", dy=0.07)
+arrow((X0 + WB + 0.03, tops[4]), (XS - 0.16, YC - 0.12), r"$\alpha_5 = 0{,}3$", dy=-0.27)
+ax.add_patch(FancyBboxPatch((XS - 0.55, 0.62), 1.1, 0.42, boxstyle="round,pad=0,rounding_size=0.08", fc=C_SIDE, ec=EDGE, lw=0.7))
+ax.text(XS, 0.83, r"$W = 4{,}3$ m/s", ha="center", va="center", fontsize=8.5)
+arrow((XS, 1.06), (XS, YC - 0.24))
+ax.text(XS + 0.08, 1.55, "chọn nhánh", ha="left", va="center", fontsize=7.5)
+below(XS, "Tốc độ gió\ndo Khối 1 suy ra")
+
+# --- đầu ra 13 số ---
+XO = 9.45
+arrow((XS + 0.18, YC - 0.05), (XO - 0.04, YC - 0.05))
+for y0, h, col, lab in ((YC + 0.07, 0.72, C_D, r"$\Delta$ (6): dịch nghiệm của Khối 1"), (YC - 0.65, 0.72, C_S, r"$s$ (6): nới độ bất định"),
+                        (YC - 0.77, 0.12, C_Q, r"$q$ (1): tốc độ đổi của gió")):
+    ax.add_patch(Rectangle((XO, y0), 0.16, h, fc=col, ec=EDGE, lw=0.7))
+ax.text(XO + 0.3, YC + 0.43, r"$\Delta$  (6 số)" + "\ndịch nghiệm Khối 1", ha="left", va="center", fontsize=8)
+ax.text(XO + 0.3, YC - 0.25, r"$s$  (6 số)" + "\nnới độ bất định", ha="left", va="center", fontsize=8)
+ax.text(XO + 0.3, YC - 0.85, r"$q$  (1 số)" + "\ntốc độ đổi của gió", ha="left", va="center", fontsize=8)
+ax.text(XO + 0.08, YC + 0.86, "13", ha="center", va="bottom")
+below(XO + 0.7, "Ra: nạp vào bộ lọc\ntrước khi bay mù", fontweight="bold")
+
+OUT.mkdir(exist_ok=True)
+fig.savefig(OUT / "ai_architecture.pdf", bbox_inches="tight", pad_inches=0.05)
+if len(sys.argv) > 1:
+    fig.savefig(pathlib.Path(sys.argv[1]) / "ai_architecture.png", dpi=170, bbox_inches="tight", pad_inches=0.05)
+print("đã ghi", OUT / "ai_architecture.pdf")
