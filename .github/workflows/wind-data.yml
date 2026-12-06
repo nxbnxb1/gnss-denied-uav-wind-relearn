@@ -1,6 +1,7 @@
 name: wind-data
-# Tải 3 bộ gió (MoTUS, PIANO EC_Centre, Hartheim), nén gọn, thống kê, lưu vào cache của Actions.
-# Workflow thí nghiệm lấy lại bằng actions/cache/restore với restore-keys: wind-v1-
+# Tải 3 bộ gió (MoTUS, PIANO EC_Centre, Hartheim), nén gọn, thống kê. Mỗi bộ một job và một cache riêng,
+# để một bộ hỏng không chặn bộ khác. Workflow thí nghiệm lấy lại bằng actions/cache/restore với
+# path data/wind/<bộ> và restore-keys: wind-v2-<bộ>-
 on:
   workflow_dispatch:
 permissions:
@@ -8,7 +9,11 @@ permissions:
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [motus, piano, hartheim]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,29 +21,47 @@ jobs:
           python-version: "3.12"
       - uses: actions/cache/restore@v4
         with:
-          path: data/wind
-          key: wind-v1-${{ github.run_id }}
-          restore-keys: wind-v1-
+          path: data/wind/${{ matrix.set }}
+          key: wind-v2-${{ matrix.set }}-${{ github.run_id }}
+          restore-keys: wind-v2-${{ matrix.set }}-
       - run: sudo apt-get install -y -q libarchive-tools
-      - run: pip install -q -r requirements.txt
-      - run: python scripts/get_wind.py piano
-        continue-on-error: true
-      - run: python scripts/get_wind.py motus
-        continue-on-error: true
-      - run: python scripts/get_wind.py hartheim
-        continue-on-error: true
-      - if: always()
-        run: |
-          python scripts/wind_stats.py | tee wind_stats.md
-          cat wind_stats.md >> "$GITHUB_STEP_SUMMARY"
-          du -sh data/wind/*
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: wind-stats
-          path: wind_stats.md
+      - run: pip install -q numpy
+      - run: python scripts/get_wind.py ${{ matrix.set }}
       - uses: actions/cache/save@v4
         if: always()
         with:
-          path: data/wind
-          key: wind-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: data/wind/${{ matrix.set }}
+          key: wind-v2-${{ matrix.set }}-${{ github.run_id }}-${{ github.run_attempt }}
+  stats:
+    needs: fetch
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/motus
+          key: wind-v2-motus-none
+          restore-keys: wind-v2-motus-
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/piano
+          key: wind-v2-piano-none
+          restore-keys: wind-v2-piano-
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/hartheim
+          key: wind-v2-hartheim-none
+          restore-keys: wind-v2-hartheim-
+      - run: pip install -q numpy
+      - run: |
+          python scripts/wind_stats.py | tee wind_stats.md
+          cat wind_stats.md >> "$GITHUB_STEP_SUMMARY"
+          du -sh data/wind/* || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wind-stats
+          path: wind_stats.md

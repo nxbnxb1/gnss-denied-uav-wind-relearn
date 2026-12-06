@@ -27,6 +27,7 @@ import tarfile
 import tempfile
 import urllib.request
 import zipfile
+import zlib
 
 import numpy as np
 
@@ -147,8 +148,12 @@ class HttpFile:
 
 
 def piano(out, rng, azimuth=129.0, fs=10):
-    z = zipfile.ZipFile(HttpFile(Z.format(5795431, "EC_Centre.zip")))
-    names = [i.filename for i in z.infolist() if i.filename.endswith(".csv")]
+    hf = HttpFile(Z.format(5795431, "EC_Centre.zip"))
+    z = zipfile.ZipFile(hf)
+    info = {i.filename: i for i in z.infolist()}
+    offs = sorted(i.header_offset for i in info.values()) + [hf.n]
+    nxt = dict(zip(offs, offs[1:]))                     # header_offset -> đầu của file kế tiếp trong gói
+    names = [n for n in info if n.endswith(".csv")]
     by_day = {}
     for n in names:                      # ..._yyyymmdd_HHMM.csv, giờ là CUỐI khoảng 30 phút
         end = dt.datetime.strptime(n[-17:-4], "%Y%m%d_%H%M")
@@ -159,8 +164,18 @@ def piano(out, rng, azimuth=129.0, fs=10):
             continue
         g = grid(fs)
         t0 = dt.datetime.combine(day, dt.time())
-        for n in sorted(by_day[day])[: MAXF or None]:
-            lines = z.read(n).decode(errors="replace").splitlines()[2:]
+        todo = sorted(by_day[day])[: MAXF or None]
+        lo, hi = min(info[n].header_offset for n in todo), max(nxt[info[n].header_offset] for n in todo)
+        blob = None
+        if hi - lo < 80e6:                              # các file của một ngày nằm liền nhau: MỘT yêu cầu cho cả ngày
+            blob = fetch(hf.url, {"Range": f"bytes={lo}-{hi - 1}"}).read()
+        for n in todo:
+            i = info[n]
+            raw = blob[i.header_offset - lo: nxt[i.header_offset] - lo] if blob is not None else \
+                fetch(hf.url, {"Range": f"bytes={i.header_offset}-{nxt[i.header_offset] - 1}"}).read()
+            k = 30 + int.from_bytes(raw[26:28], "little") + int.from_bytes(raw[28:30], "little")   # bỏ đầu mục cục bộ
+            body = raw[k: k + i.compress_size]
+            lines = (zlib.decompress(body, -15) if i.compress_type == 8 else body).decode(errors="replace").splitlines()[2:]
             idx, uvw = [], []
             for ln in lines:
                 p = ln.split(",")
