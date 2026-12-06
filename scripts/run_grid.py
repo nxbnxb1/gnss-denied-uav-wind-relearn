@@ -38,7 +38,7 @@ GRIDS = {
     "final": dict(patterns=list(flight.PATTERNS), N_C=[1, 2, 4], V_D=[2.0, 5.0, 8.0, 11.0, 14.0], scale=[1.0, 0.1, 0.01],
                   scale_arm=dict(patterns=["sweep"], N_C=[2]),
                   dryden=([2.0, 4.0, 6.0, 8.0, 10.0], 3), intensity=[0.5, 1.0, 2.0], id_base=300000,
-                  measured=("all", 12),
+                  measured=("all", 12), measured_total=132,
                   base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
                   ablation=dict(patterns=["sweep"], N_C=[2], V_D=[8.0])),
     # two flights with every method of the final grid: end-to-end check of the pipeline and of the report
@@ -59,8 +59,12 @@ def wind_cases(g, measured):
             for s in range(n_seed):
                 cases.append({"kind": "dryden", "mean": m, "intensity": inten, "id": base + 1000 * i + 100 * j + s})
     split, n_start = g["measured"]
+    days = {name: measured.days(name, split) for name in measured.sets()}
+    if g.get("measured_total") and sum(map(len, days.values())):
+        # fixed number of measured cases whatever the number of days downloaded: more days -> fewer starts per day
+        n_start = max(1, round(g["measured_total"] / sum(map(len, days.values()))))
     for si, name in enumerate(measured.sets()):
-        for di, day in enumerate(measured.days(name, split)):
+        for di, day in enumerate(days[name]):
             for s in range(n_start):
                 cases.append({"kind": "measured", "set": name, "day": day,
                               "id": base + 100000 + 10000 * si + 100 * di + s})
@@ -132,12 +136,23 @@ if __name__ == "__main__":
     ap.add_argument("--wind", default="data/wind")
     ap.add_argument("--out", default="results/part.csv")
     ap.add_argument("--budget-min", type=float, default=75.0)
+    ap.add_argument("--plan", action="store_true", help="print the size of the grid and stop")
     ap.add_argument("--limit", type=int, default=0, help="only the first n flights of the shard (testing)")
     a = ap.parse_args()
     if a.smoke:
         smoke()
         sys.exit(0)
     groups = plan(a.grid, Measured(a.wind))
+    if a.plan:
+        cases = {}
+        for g_ in groups:
+            c_ = g_[0]["case"]
+            cases.setdefault((c_["kind"], c_.get("set", "dryden"), c_.get("day", "")), set()).add(c_["id"])
+        for k_, v_ in sorted(cases.items()):
+            print(k_, len(v_), "cases")
+        print(f"grid {a.grid}: {len({g_[0]['case']['id'] for g_ in groups})} wind cases, {sum(len(g_) for g_ in groups)} flights, "
+              f"{sum(len(s_['methods']) for g_ in groups for s_ in g_)} blind legs")
+        sys.exit(0)
     mine = groups[a.shard:: a.of][: a.limit or None]
     n_mine = sum(len(g) for g in mine)
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()

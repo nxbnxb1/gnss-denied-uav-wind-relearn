@@ -52,7 +52,16 @@ jobs:
           path: data/wind/hartheim
           key: wind-v2-hartheim-none
           restore-keys: wind-v2-hartheim-
-      - run: mkdir -p data/wind && ls -R data/wind | head -60
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy
+      - run: mkdir -p data/wind && ls -R data/wind | head -80
+      - name: Size of the grid with this wind snapshot
+        run: python repo/scripts/run_grid.py --grid ${{ inputs.grid }} --wind data/wind --plan | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: wind
