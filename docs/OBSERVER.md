@@ -102,39 +102,57 @@ $$e(T)^2 = T^2\,\mathrm{tr}(G J^{-1} G^\top) + \tfrac{2}{3}\,q^2 T^3, \qquad L^*
 
 ### W = 100 m: L* dự đoán [m]
 
-| Gió nền | Tốc độ bay hình | Bay mù 2 m/s | 5 m/s | 8 m/s | 11 m/s |
-|---|---|---|---|---|---|
-| 2 m/s | 2 m/s | 110 | 211 | 227 | 225 |
-| 2 m/s | 5 m/s | 90 | 271 | 343 | 329 |
-| 2 m/s | 8 m/s | 70 | 238 | 441 | 500 |
-| 5 m/s | 2 m/s | 106 | 217 | 246 | vượt giới hạn |
-| 5 m/s | 5 m/s | 91 | 262 | 348 | vượt giới hạn |
-| 5 m/s | 8 m/s | 72 | 236 | 426 | vượt giới hạn |
-| 8 m/s | 2 m/s | 106 | 218 | vượt giới hạn | vượt giới hạn |
-| 8 m/s | 5 m/s | 91 | 260 | vượt giới hạn | vượt giới hạn |
-| 8 m/s | 8 m/s | 73 | 235 | vượt giới hạn | vượt giới hạn |
+| Gió nền | Tốc độ bay hình | Bay mù 2 m/s | 5 m/s | 8 m/s | 11 m/s | 14 m/s |
+|---|---|---|---|---|---|---|
+| 0 m/s | 2 m/s | 115 | 203 | 205 | 199 | 194 |
+| 0 m/s | 5 m/s | 89 | 286 | 341 | 311 | 284 |
+| 0 m/s | 8 m/s | 68 | 241 | 459 | 502 | 449 |
+| 0 m/s | 11 m/s | 58 | 192 | 407 | 629 | 673 |
+| 0 m/s | 14 m/s | 53 | 165 | 338 | 582 | 801 |
+| 2 m/s | 2 m/s | 110 | 211 | 227 | 225 | – |
+| 2 m/s | 5 m/s | 90 | 271 | 343 | 329 | – |
+| 2 m/s | 8 m/s | 70 | 238 | 441 | 500 | – |
+| 2 m/s | 11 m/s | 60 | 194 | 399 | 604 | – |
+| 5 m/s | 2 m/s | 106 | 217 | 246 | – | – |
+| 5 m/s | 5 m/s | 91 | 262 | 348 | – | – |
+| 5 m/s | 8 m/s | 72 | 236 | 426 | – | – |
+| 8 m/s | 2 m/s | 106 | 218 | – | – | – |
+| 8 m/s | 5 m/s | 91 | 260 | – | – | – |
 
 ### W = 200 m: L* dự đoán [m]
 
-| Gió nền | Tốc độ bay hình | Bay mù 2 m/s | 5 m/s | 8 m/s | 11 m/s |
-|---|---|---|---|---|---|
-| 2 m/s | 2 m/s | 209 | 412 | 450 | 449 |
-| 2 m/s | 5 m/s | 176 | 518 | 669 | 652 |
-| 2 m/s | 8 m/s | 138 | 461 | 840 | 972 |
-| 5 m/s | 2 m/s | 204 | 422 | 488 | vượt giới hạn |
-| 5 m/s | 5 m/s | 177 | 502 | 679 | vượt giới hạn |
-| 5 m/s | 8 m/s | 142 | 456 | 816 | vượt giới hạn |
-| 8 m/s | 2 m/s | 203 | 424 | vượt giới hạn | vượt giới hạn |
-| 8 m/s | 5 m/s | 177 | 498 | vượt giới hạn | vượt giới hạn |
-| 8 m/s | 8 m/s | 144 | 456 | vượt giới hạn | vượt giới hạn |
+| Gió nền | Tốc độ bay hình | Bay mù 2 m/s | 5 m/s | 8 m/s | 11 m/s | 14 m/s |
+|---|---|---|---|---|---|---|
+| 0 m/s | 2 m/s | 218 | 397 | 408 | 398 | 388 |
+| 0 m/s | 5 m/s | 173 | 542 | 666 | 617 | 567 |
+| 0 m/s | 8 m/s | 134 | 466 | 870 | 976 | 889 |
+| 0 m/s | 11 m/s | 115 | 377 | 783 | 1194 | 1302 |
+| 0 m/s | 14 m/s | 105 | 326 | 661 | 1114 | 1519 |
+| 2 m/s | 2 m/s | 209 | 412 | 450 | 449 | – |
+| 2 m/s | 5 m/s | 176 | 518 | 669 | 652 | – |
+| 2 m/s | 8 m/s | 138 | 461 | 840 | 972 | – |
+| 2 m/s | 11 m/s | 118 | 381 | 769 | 1151 | – |
+| 5 m/s | 2 m/s | 204 | 422 | 488 | – | – |
+| 5 m/s | 5 m/s | 177 | 502 | 679 | – | – |
+| 5 m/s | 8 m/s | 142 | 456 | 816 | – | – |
+| 8 m/s | 2 m/s | 203 | 424 | – | – | – |
+| 8 m/s | 5 m/s | 177 | 498 | – | – | – |
 
-"Vượt giới hạn": có hướng bay vào mà tốc độ so với không khí vượt 14,7 m/s.
+Lưới tốc độ: 2, 5, 8, 11, 14 m/s, tức từ 2 m/s tới gần tốc độ tối đa 14,7 m/s (xem dưới). Dấu "–": có hướng bay vào mà tốc độ so với không khí vượt 14,7 m/s. Bán kính vòng tròn tăng theo tốc độ để gia tốc hướng tâm không quá 2 m/s².
+
+**Tốc độ tối đa của khung SK8** (tính từ `config/uav.toml`):
+- Giới hạn nghiêng 45° (mặc định PX4): lực ngang tối đa bằng trọng lượng 77,6 N, cân bằng với lực cản ở **14,7 m/s** so với không khí.
+- Nếu chỉ tính lực đẩy (dùng 80 % của 210,7 N, nghiêng 63°): 20,4 m/s.
+- Nếu hệ số cản đúng theo cách viết có ½ρ (nghi vấn ở CONFIG_CHECK mục 9): 18,8 m/s thay cho 14,7 m/s.
+- Tốc độ so với mặt đất tối đa = 14,7 trừ gió ngược.
+- Lực cản mới được hiệu chỉnh ở 6,13–8,49 m/s; trên mức đó là ngoại suy.
 
 Đọc bảng:
 - **Bay mù nhanh thì đi xa hơn**, nếu pha C bay ở cùng tốc độ đó.
 - **Mỗi cột, ô tốt nhất nằm ở hàng có tốc độ bay hình bằng tốc độ bay mù.** Sai số hệ số cản, gió và độ lệch triệt tiêu nhau tốt nhất ở đúng tốc độ khí đã hiệu chỉnh.
-- Bay hình chậm rồi bay mù nhanh thì gần như không được lợi (hàng 2 m/s: 211 → 227 → 225 m).
-- Trần tốc độ do gió quyết định: gió 5 m/s thì bay mù tối đa khoảng 8 m/s; gió 8 m/s thì khoảng 5 m/s.
+- Bay hình chậm rồi bay mù nhanh thì gần như không được lợi (gió 2 m/s, hàng 2 m/s: 211 → 227 → 225 m).
+- Không gió: 115 m ở 2 m/s, 286 m ở 5, 459 m ở 8, 629 m ở 11, 801 m ở 14 m/s.
+- Trần tốc độ do gió quyết định: gió 2 m/s thì bay mù tối đa khoảng 11 m/s; gió 5 m/s thì khoảng 8 m/s; gió 8 m/s thì khoảng 5 m/s.
 - Đây là lý thuyết với cản bậc nhất. Cản thật có thêm phần bậc hai, có thể làm đổi mức lợi; phải kiểm bằng mô phỏng.
 
 ## 5. Mô-đun AI (đề xuất)

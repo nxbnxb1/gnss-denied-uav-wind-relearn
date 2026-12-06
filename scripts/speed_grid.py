@@ -16,6 +16,7 @@ import observability as ob
 Q_SLOW = 0.05          # m/s/sqrt(s)
 V_AIR_MAX = 14.7       # m/s, giới hạn nghiêng 45 độ (docs/CONFIG_CHECK.md)
 T_PAT = 120
+SPEEDS = (2.0, 5.0, 8.0, 11.0, 14.0)   # từ 2 m/s tới gần v_max = 14,7 m/s
 
 
 def lstar(P, w, v_d, half_w):
@@ -42,15 +43,17 @@ def lstar(P, w, v_d, half_w):
 if __name__ == "__main__":
     for half_w, name in ((50.0, "W = 100 m"), (100.0, "W = 200 m")):
         print(f"\n### {name}: L* dự đoán [m]\n")
-        print("| Gió nền | Tốc độ bay hình | Bay mù 2 m/s | 5 m/s | 8 m/s | 11 m/s |")
-        print("|---|---|---|---|---|---|")
-        for wind in (2.0, 5.0, 8.0):
+        print("| Gió nền | Tốc độ bay hình | Bay mù 2 m/s | 5 m/s | 8 m/s | 11 m/s | 14 m/s |")
+        print("|---|---|---|---|---|---|---|")
+        for wind in (0.0, 2.0, 5.0, 8.0):
             w = wind * np.array([np.cos(0.7), np.sin(0.7)])
-            for v_pat in (2.0, 5.0, 8.0):
-                _, v, psi = ob.pattern("tròn, mũi theo tiếp tuyến", T_PAT, V=v_pat)
+            for v_pat in SPEEDS:
+                if v_pat + wind > V_AIR_MAX:
+                    continue
+                _, v, psi = ob.pattern("tròn, mũi theo tiếp tuyến", T_PAT, V=v_pat, R=max(40.0, v_pat ** 2 / 2))  # gia tốc hướng tâm <= 2 m/s^2
                 P = np.linalg.inv(ob.fisher(v, psi, w))
                 cells = []
-                for v_d in (2.0, 5.0, 8.0, 11.0):
+                for v_d in SPEEDS:
                     L, share = lstar(P, w, v_d, half_w)
-                    cells.append("vượt giới hạn" if L is None else f"{L:.0f}")
+                    cells.append("–" if L is None else f"{L:.0f}")
                 print(f"| {wind:.0f} m/s | {v_pat:.0f} m/s | " + " | ".join(cells) + " |")

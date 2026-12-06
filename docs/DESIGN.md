@@ -32,7 +32,7 @@ Chỉ chặng D được chấm điểm. Sai số ở chặng quay ra (pha B) kh
 |---|---|
 | Hình bay | tròn; số tám có quét hướng mũi rộng; đi-về trên hai đường vuông góc ở vài tốc độ; treo tại chỗ và xoay hướng mũi; hình sao; vuông và đường thẳng giữ hướng (đối chứng kém) |
 | Kích thước | bán kính hoặc cạnh 20, 40, 60 m (còn mở) |
-| Tốc độ | 2, 5, 8 m/s, và tốc độ bằng tốc độ chặng D |
+| Tốc độ (cả bay hình lẫn bay mù) | 2, 5, 8, 11, 14 m/s: từ 2 m/s tới gần tốc độ tối đa 14,7 m/s; bỏ ô có tốc độ khí vượt 14,7 m/s |
 | Thời lượng T | 30, 60, 120, 180, 300 s |
 | Lớp gió | nhẹ, vừa, mạnh |
 | Sai số cảm biến | danh định (x1); x0,1; gần lý tưởng (mọi sai số dưới 1 % giá trị danh định, tức x0,01) |

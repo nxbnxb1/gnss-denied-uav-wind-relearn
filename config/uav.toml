@@ -60,5 +60,6 @@ reduced = 0.1
 near_ideal = 0.01
 
 [flight]
-ingress_speed_mps = 5.0            # design
+speed_grid_mps = [2.0, 5.0, 8.0, 11.0, 14.0]   # design: từ 2 m/s tới gần v_max
+airspeed_max_mps = 14.7            # tính: nghiêng 45 độ với D2 trục x (scripts/check_config.py)
 tilt_max_deg = 45                  # src PX4 MPC_TILTMAX_AIR mặc định
