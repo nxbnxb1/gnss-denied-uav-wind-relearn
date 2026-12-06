@@ -3,7 +3,7 @@
 \begin{dexuat}
 Đề xuất gồm \textbf{hai phần tách rời, được kiểm chứng riêng}:
 \begin{enumerate}[leftmargin=1.4em,itemsep=1pt]
-\item \textbf{Quy trình bay}: sau khi bay vào và phát hiện mất GNSS, máy bay quay ra vùng có GNSS, bay ra xa 200--500 m, bay $N_C$ vòng hình để học lại gió, hệ số cản, bias; rồi lấy đà ít nhất 20~s và bay thẳng vào (mục~\ref{sec:scenario}).
+\item \textbf{Quy trình bay}: sau khi bay vào và phát hiện mất GNSS, máy bay quay ra vùng có GNSS, bay ra xa 200--750 m, bay $N_C$ vòng hình để học lại gió, hệ số cản, bias; rồi quay lại đúng đường thẳng nhiệm vụ cũ, lấy đà ít nhất 20~s trên đường đó và bay thẳng vào (mục~\ref{sec:scenario}).
 \item \textbf{Mô-đun AI nhỏ} làm ``cảm biến ảo'': đọc nhật ký cảm biến thô, báo cho bộ lọc nền ước lượng gió, hệ số cản, bias gia tốc kế \emph{kèm độ tin cậy}; bộ lọc nền hợp nhất báo cáo đó như một phép đo. AI \textbf{tắt trong bay thường}, chỉ bật sau khi mất GNSS và quay ra.
 \end{enumerate}
 Bộ lọc nền (mục~\ref{sec:filter}) giữ nguyên; đề xuất là phần \emph{mở rộng} đặt lên trên nó.
@@ -49,7 +49,7 @@ Số tham số: 39\,338 (bản 1 đầu: 10\,826). Thang đầu ra: gió 5 m/s; 
 \begin{center}\begin{tabularx}{\textwidth}{@{}p{2.2cm}Xp{3.6cm}@{}}
 \toprule Hạng mục & Giá trị & Nhãn\\\midrule
 Dữ liệu & 10\,000 chuyến mô phỏng đúng kịch bản mục~\ref{sec:scenario}, \textbf{chỉ gió Dryden}: gió trung bình $U(0,10)$ m/s, cường độ $U(0{,}5;\,2)$; hình ngẫu nhiên trong 5 hình; $N_C\in\{1,2,4\}$; $V_D\in\{2,5,8,11,14\}$; 1/6 số chuyến là nhánh bay thẳng; sai số cảm biến mức 1; chạy đà 60 s & \Own\\
-Nhãn & gió thật trung bình trong $\pm2$ s quanh 10 thời điểm bay mù: 0, 10, 20, 40, 60, 90, 120, 180, 240, 300 s; $k$ thật; bias thật & \Own\\
+Nhãn & gió thật trung bình trong $\pm2$ s quanh 12 thời điểm bay mù: 0, 10, 20, 40, 60, 90, 120, 180, 240, 300, 420, 600 s; $k$ thật; bias thật & \Own\\
 Hàm mất mát & $-\ln$ hàm hợp lý Gauss: $\sum_i\bigl[\tfrac12((y_i-\mu_i)/\sigma_i)^2+\ln\sigma_i\bigr]$, cộng $0{,}5\times$ sai số bình phương của đầu gió thô & \Std{} \cite{nix1994}; hệ số 0{,}5 \Own\\
 Tối ưu & Adam \cite{kingma2015}, tốc độ học $2\times10^{-3}$ giảm theo cosin \cite{loshchilov2017}, 30 vòng, lô 64 chuyến, mỗi lô 3 thời điểm bay mù ngẫu nhiên, cắt gradient ở 5 & thuật toán \Std; giá trị \Own\\
 Chia dữ liệu & 90\,\% huấn luyện, 10\,\% kiểm định (theo thứ tự hạt giống, cố định); giữ bộ trọng số tốt nhất trên tập kiểm định & \Std{} dừng sớm\\
@@ -60,7 +60,7 @@ Ba mạng & đầy đủ; một đầu; không có kênh 10--11. Thêm đường
 \Prop{} Báo cáo của AI $(\boldsymbol\mu,\boldsymbol\sigma)$ được bộ lọc nền \textbf{hợp nhất như một phép đo trực tiếp} của các trạng thái tương ứng, với phương sai do chính AI nêu:
 \begin{itemize}[leftmargin=1.4em,itemsep=1pt]
 \item \textbf{Lúc cắt ranh giới}: hợp nhất cả 6 giá trị (gió, $k$, bias) với phương sai $\sigma^2$. Để bộ lọc nhận được báo cáo về $k$, phương sai của $k$ được mở ra bằng $(15\,\%/\sqrt3)^2$ (độ lệch chuẩn của phân bố đều $\pm15\,\%$).
-\item \textbf{Trong lúc bay mù}: cứ 2~s hợp nhất \emph{riêng gió} với phương sai $10\,\sigma^2$. Hệ số 10 \Own{} là để bù việc các báo cáo liên tiếp dùng gần như cùng một dữ liệu (cửa sổ $\approx$20 s, báo cáo mỗi 2 s) nên không độc lập. \textbf{Sau 300 s bay mù AI tự tắt} \Own{}, vì nó chỉ được huấn luyện tới mốc đó; từ đó bộ lọc nền tự chạy.
+\item \textbf{Trong lúc bay mù}: cứ 2~s hợp nhất \emph{riêng gió} với phương sai $10\,\sigma^2$. Hệ số 10 \Own{} là để bù việc các báo cáo liên tiếp dùng gần như cùng một dữ liệu (cửa sổ $\approx$20 s, báo cáo mỗi 2 s) nên không độc lập. AI \textbf{bật suốt chặng bay mù}. Nhãn huấn luyện phủ tới 600 s bay mù; quá mốc đó AI vẫn chạy, chỉ có số ``thời gian đã bay mù'' đưa vào mạng được giữ ở 600 s \Own.
 \end{itemize}
 Nếu AI không chắc, nó nêu $\sigma$ lớn và bộ lọc gần như bỏ qua nó: đây là cơ chế an toàn. Biến thể S4-rep (ghi đè thẳng lên trạng thái bộ lọc) dùng để kiểm xem ``hợp nhất có trọng số'' có hơn ``ghi đè'' hay không.
 

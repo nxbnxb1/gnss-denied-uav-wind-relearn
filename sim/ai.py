@@ -21,7 +21,7 @@ N_OUT = 6                                           # theta = [w_N, w_E, k_x, k_
 MEAN0 = np.array([0, 0, K_NOM[0], K_NOM[1], 0, 0])                                  # output of an untrained net
 SCALE = np.array([5.0, 5.0, 0.15 * K_NOM[0], 0.15 * K_NOM[1], 0.1, 0.1])            # units of the outputs
 LS_LO, LS_HI = -4.0, 1.5                            # limits of log sigma (in SCALE units)
-CUTS = (0.0, 10.0, 20.0, 40.0, 60.0, 90.0, 120.0, 180.0, 240.0, 300.0)   # blind times [s] at which training labels are taken
+CUTS = (0.0, 10.0, 20.0, 40.0, 60.0, 90.0, 120.0, 180.0, 240.0, 300.0, 420.0, 600.0)   # blind times [s] at which training labels are taken
 N_GNSS_MAX = 1200                                   # rows (240 s) of the log before the boundary that the module reads at most
 N_BUCKET = 50                                       # the part before the boundary is cut to a multiple of 10 s
 T_BLIND_REF, T_PAT_REF = 150.0, 150.0             # scaling of the two scalar inputs
@@ -94,7 +94,8 @@ class Module:
     def run(self, log, t_blind, T_pat):
         """log: (n, N_CH) sensor log. Returns theta (6) and sigma (6) in physical units, and the coarse wind speed."""
         import torch
-        side = torch.tensor([[t_blind / T_BLIND_REF, T_pat / T_PAT_REF]], dtype=torch.float32)
+        # the module stays on for the whole blind leg; beyond the longest trained blind time the time input is held
+        side = torch.tensor([[min(t_blind, max(CUTS)) / T_BLIND_REF, T_pat / T_PAT_REF]], dtype=torch.float32)
         with torch.no_grad():
             out, coarse = self.net(torch.from_numpy(log)[None], side)
             m, ls = split(out[0])

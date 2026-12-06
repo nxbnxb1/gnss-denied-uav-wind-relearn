@@ -200,16 +200,18 @@ Full description with sources: [method/method.pdf](method/method.pdf). Summary o
 
 - **Scenario.** The lead-in ends at the boundary. The vehicle crosses it, flies blind for 5 s before it reacts
   (PX4 `EKF2_NOAID_TOUT` default), turns back, flies out of the denied zone (GNSS returns by true position; the AI
-  module is switched on there), continues to a distance D_out (200–500 m, the smallest that keeps the pattern
-  30 m outside and leaves 20 s of straight run-up), flies the pattern, turns to the entry course and crosses the
+  module is switched on there), continues to a distance D_out (the smallest that keeps the pattern
+  30 m outside and leaves 20 s of straight run-up on the track), flies the pattern, turns to the entry course and crosses the
   boundary again flying straight at the entry speed. The straight arm (S0, S0t, S0a) keeps GNSS and flies straight
   for exactly the same time, so both arms start their blind leg at the same wind time.
 - **Patterns** (section 4 of this plan): circle, figure-eight, out-and-back on two perpendicular lines, hover and
   rotate the heading, speed sweep. Cycles 1, 2, 4. Entry speeds 2, 5, 8, 11, 14 m/s.
 - **Blind leg** has no 240 s limit any more: it ends when the position error exceeds 100 m. A technical limit of
   1200 s only bounds the simulation; the full oracle S5 always reaches it and is flown only in the component cell.
-- **AI log** starts when GNSS returns; at most the last 240 s before the boundary are read; labels up to 300 s of
-  blind flight; the module is switched off after 300 s of blind flight.
+- **AI log** starts when GNSS returns; at most the last 240 s before the boundary are read; labels up to 600 s of
+  blind flight; the module stays on for the whole blind leg.
+- **Same track.** The mission is one straight line: after the pattern the vehicle returns to the original track
+  and crosses the boundary at the point of the first crossing (D_out 200–750 m).
 - **Size.** 132 measured cases (11 days × 12 starts) + 45 Dryden cases; 75 flights per case at sensor scale 1 plus
   10 at scales 0.1 and 0.01 (sweep, 2 cycles) = 15,045 flights, 8 methods each, component study on sweep / 2
   cycles / 8 m/s.

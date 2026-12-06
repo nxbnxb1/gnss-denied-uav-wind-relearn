@@ -30,8 +30,8 @@ Mục tiêu: khi báo ``A hơn B x\,\%'', khác biệt đó \emph{chỉ} do th�
 \toprule & Biện pháp & Loại trừ được lời giải thích nào\\\midrule\endhead
 1 & \textbf{Cùng số ngẫu nhiên}: mọi phương án của một chuyến bay tách ra từ \emph{bản sao} của cùng một trạng thái: cùng đoạn gió, cùng máy bay, cùng bias, cùng chuỗi nhiễu cảm biến (kỹ thuật \Std{} ``common random numbers'' \cite{law2015}) & ``A gặp gió dễ hơn B''\\
 2 & \textbf{Chạy đà dùng chung}: mỗi điều kiện gió bay 5000 m một lần; mọi nhánh bắt đầu từ bản sao trạng thái cuối & ``bộ lọc của A khởi động may hơn''\\
-3 & \textbf{Cùng thời điểm cắt ranh giới}: nhánh bay thẳng bay thêm đúng bằng thời gian nhánh quay ra cần (115--611 s) & ``A vào lúc gió khác B''\\
-4 & \textbf{Cùng điều kiện vào}: mọi nhánh cắt ranh giới khi đang bay thẳng đúng hướng $\psi_d$, đúng tốc độ $V_D$, sau ít nhất 20 s bay thẳng có GNSS & ``B vào khi đang rẽ nên thiệt''\\
+3 & \textbf{Cùng thời điểm cắt ranh giới}: nhánh bay thẳng bay thêm đúng bằng thời gian nhánh quay ra cần (115--646 s) & ``A vào lúc gió khác B''\\
+4 & \textbf{Cùng điều kiện vào}: mọi nhánh cắt ranh giới khi đang bay thẳng đúng hướng $\psi_d$, đúng tốc độ $V_D$, trên đúng đường nhiệm vụ cũ, sau ít nhất 20 s bay thẳng có GNSS & ``B vào khi đang rẽ nên thiệt''\\
 5 & \textbf{Thay đổi từng thứ một}: S1 so S0 chỉ khác hình bay; S4 so S1 chỉ khác AI; S0a so S0 chỉ khác AI; mỗi biến thể S4-x chỉ khác S4 một thành phần & không biết công thuộc về phần nào\\
 6 & \textbf{AI không thấy đáp án}: đầu vào chỉ có số đo cảm biến; gió thật chỉ là nhãn huấn luyện & rò rỉ thông tin\\
 7 & \textbf{Thi đề lạ}: huấn luyện chỉ trên Dryden với hạt giống riêng (nhóm 977); lưới cuối dùng các ca Dryden chưa từng bay (mã từ 300000) và gió đo thật & AI ``thuộc đề''\\

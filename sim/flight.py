@@ -41,7 +41,6 @@ LAP_TIME = 30.0              # s, target time of one circle lap (Rautenberg et a
 T_LEG = 25.0                 # s, one leg (turn included) of the out-and-back pattern
 HOVER_PERIOD = 54.0          # s, one full turn of the nose while hovering (Hattenberger et al. 2021: 20 deg steps, 3 s each)
 AI_PERIOD = 2.0              # s, the AI module reports once per 2 s in blind flight
-AI_T_MAX = max(ai_mod.CUTS)  # s, the AI module is switched off after the longest blind time it was trained for
 AI_CORR = 10.0               # successive AI reports share most of their data: variance x (20 s / 2 s) when fused
 ALT_TUNING = (0.2, 0.5 ** 2)  # wind process noise and drag measurement variance of the alternative baseline tuning
 K_SIGMA = 0.15 / np.sqrt(3)  # relative 1-sigma of the drag coefficient (uniform +-15 %), used when the AI reports k
@@ -142,10 +141,11 @@ def _fly_pattern(r, pattern, T_C, V_D):
 @functools.lru_cache(maxsize=None)
 def _mission(pattern, n_cycles, V_D):
     """Reference of the pattern arm in the frame where the entry course is 0 and the boundary is the line x = 0:
-    fly T_DET into the denied zone (loss noticed), turn back, fly out to x = -D_OUT, fly the pattern, turn to the
-    entry course, reach the entry speed and cross the boundary flying straight. D_OUT is the smallest distance
-    (steps of 50 m from D_OUT_MIN) that keeps the whole pattern outside the denied zone and leaves at least T_APP
-    of straight flight at the entry speed before the boundary. Returns positions, velocities, yaw (per DT),
+    fly T_DET into the denied zone (loss noticed), turn back, fly out to x = -D_OUT, fly the pattern, return to
+    the ORIGINAL mission track (the line y = 0), reach the entry speed and cross the boundary on that track, at the
+    point of the first crossing. D_OUT is the smallest distance (steps of 50 m from D_OUT_MIN) that keeps the whole
+    pattern and the return to the track outside the denied zone and leaves at least T_APP of straight flight on
+    the track at the entry speed before the boundary. Returns positions, velocities, yaw (per DT),
     the step at which the approach starts, D_OUT and the pattern duration."""
     T_C = pattern_time(pattern, n_cycles, V_D)
     D = D_OUT_MIN
@@ -158,11 +158,14 @@ def _mission(pattern, n_cycles, V_D):
         k_pat = len(r.v)
         _fly_pattern(r, pattern, T_C, V_D)
         k_app, x_max, n_ok = len(r.v), max(p[0] for p in r.p[k_pat:]), 0
-        while r.pos[0] < 60.0 and len(r.v) < k_app + int(600 / DT):
-            r.step(V_D, chi_t=0.0)
-            if abs(_wrap(r.chi)) > 1e-3:                                   # still turning: must stay outside
+        L_d = max(40.0, 4.0 * V_D)                                         # look-ahead distance of the track following
+        while r.pos[0] < 60.0 and len(r.v) < k_app + int(900 / DT):
+            # back onto the ORIGINAL mission track (the line y = 0), then along it towards the boundary
+            r.step(V_D, chi_t=np.arctan2(-r.pos[1], L_d))
+            on_track = abs(r.pos[1]) < 1.0 and abs(_wrap(r.chi)) < 0.02
+            if not on_track:                                               # still joining the track: must stay outside
                 x_max = max(x_max, r.pos[0])
-            if r.pos[0] < 0 and abs(_wrap(r.chi)) < 1e-3 and abs(_wrap(r.psi)) < 1e-2 and abs(r.V - V_D) < 1e-3:
+            elif r.pos[0] < 0 and abs(_wrap(r.psi)) < 0.03 and abs(r.V - V_D) < 1e-3:
                 n_ok += 1
         if x_max < -MARGIN and n_ok * DT >= T_APP and r.pos[0] >= 60.0:
             p, v, yaw = np.array(r.p), np.array(r.v), np.array(r.yaw)
@@ -380,7 +383,7 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
                     R_mid = ekf.R
                 if k % 20 == 19:
                     rec.close(R_mid)
-                    if model is not None and (k + 1) % int(round(AI_PERIOD / DT)) == 0 and tb + DT <= AI_T_MAX:
+                    if model is not None and (k + 1) % int(round(AI_PERIOD / DT)) == 0:
                         log, T_g = ai_input(state, rec)
                         th, sig, _ = model.run(log, tb + DT, T_g)
                         ekf.fuse(THETA[:2], th[:2], AI_CORR * sig[:2] ** 2)

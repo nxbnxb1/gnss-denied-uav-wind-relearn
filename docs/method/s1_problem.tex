@@ -46,17 +46,17 @@ Thước đo này trả lời đúng câu hỏi thực tế: ``vào được sâ
 \begin{figure}[h]
 \centering
 \begin{tikzpicture}[x=1cm,y=1cm,>=Stealth,font=\small]
-\fill[red!7] (9.2,-2.3) rectangle (15.6,2.3);
-\draw[very thick,red!70!black] (9.2,-2.5)--(9.2,2.5);
-\node[red!70!black,above] at (9.2,2.5) {ranh giới};
-\node at (6.6,2.15) {\textbf{vùng có GNSS}}; \node[red!60!black] at (12.6,2.15) {\textbf{vùng mất GNSS}};
+\fill[red!7] (9.2,-1.2) rectangle (15.6,2.9);
+\draw[very thick,red!70!black] (9.2,-1.4)--(9.2,3.1);
+\node[red!70!black,above] at (9.2,3.1) {ranh giới};
+\node at (4.6,2.6) {\textbf{vùng có GNSS}}; \node[red!60!black] at (12.4,2.6) {\textbf{vùng mất GNSS}};
 % lead-in
 \draw[->,thick,blue!70!black] (0,1.4)--(9.2,1.4);
-\node[blue!70!black,above] at (2.4,1.4) {(1) chạy đà 5000 m};
+\node[blue!70!black,above] at (2.2,1.4) {(1) chạy đà 5000 m};
 % incursion and turn back
-\draw[thick,orange!85!black] (9.2,1.4)--(10.0,1.4) arc (90:-90:0.6) -- (9.2,0.2);
-\node[orange!85!black,right] at (10.75,1.0) {(2) bay vào 5 s mới biết mất,};
-\node[orange!85!black,right] at (10.75,0.57) {\phantom{(2)} quay đầu (vẫn bay mù)};
+\draw[thick,orange!85!black] (9.2,1.33)--(10.0,1.33) arc (90:-90:0.565) -- (9.2,0.2);
+\node[orange!85!black,right] at (10.7,0.85) {(2) bay vào 5 s mới biết mất,};
+\node[orange!85!black,right] at (10.7,0.42) {\phantom{(2)} quay đầu (vẫn bay mù)};
 \draw[->,thick,orange!85!black] (9.2,0.2)--(5.6,0.2);
 \node[orange!85!black,above] at (7.4,0.2) {(3) bay ra $D_\text{out}$};
 % pattern
@@ -64,16 +64,16 @@ Thước đo này trả lời đúng câu hỏi thực tế: ``vào được sâ
 \draw[->,thick,teal!70!black] (4.9,0.9) arc (90:60:0.7);
 \node[teal!70!black,left] at (4.15,0.35) {(4) bay hình};
 \node[teal!70!black,left] at (4.15,-0.05) {$N_C$ vòng};
-% approach
-\draw[thick,green!45!black] (4.9,-0.5) .. controls (5.6,-1.3) and (6.0,-1.4) .. (6.8,-1.4);
-\draw[->,thick,green!45!black] (6.8,-1.4)--(9.2,-1.4);
-\node[green!45!black,below] at (7.6,-1.4) {(5) lấy đà $\ge 20$ s};
+% approach back onto the original track
+\draw[thick,green!45!black] (4.9,0.9) .. controls (5.2,1.4) and (5.5,1.4) .. (6.0,1.4);
+\draw[->,very thick,green!45!black] (6.0,1.4)--(9.2,1.4);
+\node[green!45!black,above] at (6.9,1.4) {(5) về đường cũ, lấy đà};
 % blind
-\draw[->,very thick,red!75!black] (9.2,-1.4)--(15.3,-1.4);
-\node[red!75!black,below] at (12.4,-1.4) {(6) bay mù thẳng, đo quãng đường $L$};
-\fill (9.2,1.4) circle (1.6pt); \fill (9.2,-1.4) circle (1.6pt);
+\draw[->,very thick,red!75!black] (9.2,1.4)--(15.3,1.4);
+\node[red!75!black,above] at (12.9,1.4) {(6) bay mù thẳng, đo $L$};
+\fill (9.2,1.4) circle (1.8pt);
 \end{tikzpicture}
-\caption{Nhìn từ trên xuống: trình tự của nhánh đề xuất. Nhánh đối chứng ``bay thẳng'' không có các bước (2)--(5).}
+\caption{Nhìn từ trên xuống: trình tự của nhánh đề xuất. Nhiệm vụ là một đường thẳng; lần vào thứ hai đi lại đúng đường đó và cắt ranh giới tại đúng điểm cũ. Nhánh đối chứng ``bay thẳng'' không có các bước (2)--(5).}
 \label{fig:timeline}
 \end{figure}
 
@@ -84,11 +84,11 @@ GNSS có hay mất được quyết định \textbf{theo vị trí thật} của
 \item \textbf{Bay vào rồi mới biết mất}: máy bay vượt ranh giới, GNSS mất, nhưng nó vẫn bay thẳng tiếp $T_\text{det}=5$ s rồi mới phản ứng. \Std{} 5 s là thời gian chờ mặc định của PX4 trước khi coi là mất nguồn định vị (\texttt{EKF2\_NOAID\_TOUT}) \cite{px4}. Trong lúc này và lúc quay đầu, máy bay \emph{bay mù}, lái theo vị trí của bộ lọc.
 \item \textbf{Quay đầu, bay ra} \Prop{}: quay $180^\circ$ và bay ngược lại. Khi vị trí thật ra khỏi ranh giới thì GNSS có lại; \textbf{mô-đun AI được bật từ thời điểm này}. Máy bay bay tiếp ra xa tới khoảng cách $D_\text{out}$ tính từ ranh giới.
 \item \textbf{Bay hình} \Prop{}: $N_C\in\{1,2,4\}$ vòng hoàn chỉnh của một trong năm hình (mục~\ref{sec:pattern}). Độ dài tính theo \emph{số vòng hoàn thành}, không theo giây.
-\item \textbf{Lấy đà} \Own{}: quay về hướng vào $\psi_d$, đạt tốc độ vào $V_D$, rồi bay thẳng \emph{ít nhất} $T_\text{app}=20$ s trước khi cắt ranh giới lần hai. Lúc cắt ranh giới máy bay đã bay thẳng, đúng hướng, đúng tốc độ.
+\item \textbf{Về đường cũ và lấy đà} \Own{}: nhiệm vụ của máy bay là một đường thẳng, nên sau khi bay hình nó \textbf{quay lại đúng đường thẳng nhiệm vụ ban đầu}, tăng tốc cho tới khi \textbf{đạt đủ tốc độ vào} $V_D$ của ca đó (mức cao nhất trong lưới là 14 m/s, sát tốc độ tối đa 14{,}7 m/s của khung máy), rồi giữ tốc độ đó bay thẳng trên đường cũ \emph{ít nhất} $T_\text{app}=20$ s trước khi cắt ranh giới lần hai, tại đúng điểm đã cắt lần đầu (lệch dưới 0{,}3 m trong quỹ đạo tham chiếu). Bám đường bằng luật ``nhìn trước'' với khoảng nhìn trước $\max(40~\text{m},\,4V_D)$.
 \item \textbf{Bay mù} \Own{}: bay thẳng theo $\psi_d$ ở tốc độ $V_D$, độ cao 50 m, \textbf{không rẽ}. Còn gia tốc kế, con quay, la bàn, khí áp kế.
 \end{enumerate}
 
-\textbf{Bay ra bao xa?} \Own{} $D_\text{out}$ là khoảng cách nhỏ nhất (bắt đầu từ 200 m, tăng từng 50 m) sao cho: (i) toàn bộ hình bay và đoạn vòng lại nằm ngoài ranh giới ít nhất 30 m; (ii) còn đủ chỗ cho 20 s bay thẳng lấy đà. Kết quả: $D_\text{out}$ = 200--500 m tùy hình và tốc độ (lớn nhất với \texttt{sweep} ở 14 m/s). Thời gian từ lần cắt ranh giới thứ nhất đến lần thứ hai: 115--611 s.
+\textbf{Bay ra bao xa?} \Own{} $D_\text{out}$ là khoảng cách nhỏ nhất (bắt đầu từ 200 m, tăng từng 50 m) sao cho: (i) toàn bộ hình bay và đoạn vòng lại nằm ngoài ranh giới ít nhất 30 m; (ii) máy bay kịp về lại đường cũ và còn đủ 20 s bay thẳng lấy đà trên đó. Kết quả: $D_\text{out}$ = 200--750 m tùy hình và tốc độ (lớn nhất với \texttt{sweep} ở 14 m/s). Thời gian từ lần cắt ranh giới thứ nhất đến lần thứ hai: 115--646 s.
 
 \begin{center}\begin{tabular}{@{}lll@{}}
 \toprule Tham số kịch bản (tên trong mã) & Giá trị & Nhãn\\\midrule
