@@ -45,7 +45,7 @@ def run(net, d, idx, cuts):
 
 
 def loss_fn(net, d, idx, cuts):
-    """Gaussian negative log-likelihood of the 8 outputs + squared error of the coarse wind (band selector)."""
+    """Gaussian negative log-likelihood of the 6 outputs + squared error of the coarse wind (band selector)."""
     m, ls, coarse, y = run(net, d, idx, cuts)
     nll = (0.5 * ((y - m) / torch.exp(ls)) ** 2 + ls).sum(1).mean()
     return nll + 0.5 * ((coarse - y[:, :2]) ** 2).sum(1).mean(), nll
@@ -64,7 +64,6 @@ def errors(net, d, idx):
                 rel = torch.tensor(ai.MEAN0[2:4], dtype=torch.float32)
                 out["k_rel_rmse"] = float(torch.sqrt(((e[:, 2:4] / rel) ** 2).mean()))
                 out["bm_rmse"] = float(torch.sqrt((e[:, 4:6] ** 2).mean()))
-                out["bp_rmse"] = float(torch.sqrt((e[:, 6:8] ** 2).mean()))
                 out["sigma_ratio_wind"] = float(torch.sqrt((((m - y)[:, :2] / torch.exp(ls[:, :2])) ** 2).mean()))
     return out
 

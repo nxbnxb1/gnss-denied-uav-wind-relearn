@@ -30,23 +30,26 @@ baseline filter.
 |---|---|---|---|
 | GNSS receiver | position and ground velocity (north, east) | 5 Hz | GNSS zone only |
 | Accelerometer | specific force in body axes | 50 Hz | always |
-| Attitude estimator (gyro + magnetometer) | roll, pitch, heading | 50 Hz | always |
+| Gyro | body rates | 50 Hz | always |
+| Magnetometer | heading | 10 Hz | always |
+| Barometer | height | 5 Hz | always |
 
-There is no wind sensor and no airspeed sensor. In the simulation the attitude is the true attitude with a constant
-tilt and heading error per flight.
+There is no wind sensor and no airspeed sensor. Attitude (roll, pitch, heading) is not measured by any sensor; it
+is the navigation filter's own estimate from gyro, accelerometer, magnetometer and GNSS.
 
 The log has one line per 0.2 s from the start of the pattern, 11 numbers per line:
 
 | Channels | Content |
 |---|---|
 | 1–2 | mean body x/y specific force over the last 0.2 s |
-| 3–4 | sine and cosine of the heading |
-| 5–6 | tilt (two elements of the attitude matrix) |
+| 3–4 | sine and cosine of the heading (autopilot attitude estimate) |
+| 5–6 | tilt (two elements of the autopilot attitude matrix) |
 | 7–9 | GNSS velocity north/east and a flag "GNSS available" (all zero in blind flight) |
 | 10–11 | time-integral of the accelerometer signal rotated to north/east, started at the GNSS velocity at the start of the pattern, never corrected |
 
 Channels 10–11 are a fixed formula applied to sensor data, not an estimate from a filter. They let the network see
-velocity changes when there is no GNSS. No filter or observer output enters the log. The true wind never enters it.
+velocity changes when there is no GNSS. The attitude estimate is the only filter product in the log (nothing else
+gives attitude); no wind, bias or position estimate of the filter or of the observer enters it. The true wind never enters it.
 
 ## 3. Network
 
@@ -59,9 +62,8 @@ velocity changes when there is no GNSS. No filter or observer output enters the 
 - Nine wind-band heads (band j covers j−1 … j+1 m/s), each 98→32→16; the two bands next to W are blended with
   weights α_j = max(0, 1 − |W − c_j|). The band is chosen from the network's own guess because wind speed is not
   measured.
-- Output: θ̂ (8 numbers: wind N/E, drag coefficient over mass x/y, accelerometer bias x/y, prediction bias x/y) and
-  log σ (8 numbers).
-- Size: 40,526 parameters.
+- Output: θ̂ (6 numbers: wind N/E, drag coefficient over mass x/y, accelerometer bias x/y) and log σ (6 numbers).
+- Size: about 39,300 parameters.
 
 ## 4. Training (Dryden wind only)
 
@@ -73,7 +75,7 @@ squared error of the coarse wind. The true wind is a label only.
 
 ## 5. Use in flight
 
-1. Hand-over (end of pattern): the filter fuses all 8 numbers with variances σ². For this the filter's drag
+1. Hand-over (end of pattern): the filter fuses all 6 numbers with variances σ². For this the filter's drag
    coefficient gets a prior uncertainty (uniform ±15 %); in the baseline it is a fixed parameter.
 2. Blind flight: every 2 s the network reads the log up to now and the filter fuses the reported wind with variance
    10 σ². The factor 10 is a design choice: successive reports share most of their data (assumed correlation time

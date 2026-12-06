@@ -180,6 +180,20 @@ straight on the entry heading all the time and never turns. Blind distance is co
   grid also runs S0t/S1t with an alternative tuning (0.2 and 0.5 m/s²). The alternative values come from one spot
   check, they are not optimised.
 
+## 5e. Navigation filter v2 (2026-12-06)
+
+The second trial showed that the reduced filter punished the pattern unfairly: it took the attitude from outside
+with a constant error and modelled the resulting acceleration error as one constant, which is wrong during
+manoeuvres (see [results](results/small_grid_2026-12-06_v2.md)). The filter is now an error-state GNSS/INS filter
+with its own attitude: gyro and accelerometer integration, attitude-error, gyro-bias and accelerometer-bias states,
+magnetometer heading with a heading-bias state, barometer height, wind and drag fusion (`sim/nav.py`). New sensor
+models: gyro (bias 0.1 °/s, noise 0.05 °/s per 50 Hz sample), magnetometer heading (bias 1°, noise 0.5°),
+barometer (0.5 m); all design values. The AI module now reports 6 numbers (wind, drag coefficient, accelerometer
+bias x/y); the attitude channels of its log come from the autopilot's attitude estimate.
+
+Grid `noai` (workflow `grid-noai`): the same design without the AI module (S0, S1, S0t, S1t, S2, S1k, S1+w, S1+kb,
+S5 on every flight). No training, about 20–30 minutes. It is run first after any change of the filter.
+
 ## 6. Cost on GitHub
 
 - Private repository: the free plan has 2,000 minutes per month. The small grid costs about 800–1,800 minutes, nearly the whole quota; the final grid costs about 24,000 minutes, which is not enough.

@@ -28,6 +28,10 @@ GRIDS = {
     "small": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0],
                   dryden=([2.0, 5.0, 8.0], 15), measured=("dev", 8),
                   ablation=dict(patterns=["sweep"], N_C=[3], V_D=[5.0, 8.0])),
+    # same design without the AI module: answers "pattern vs straight on" for the navigation filter alone
+    "noai": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0],
+                 dryden=([2.0, 5.0, 8.0], 15), measured=("dev", 8),
+                 base=["S0", "S1", "S0t", "S1t", "S2", "S1k", "S1+w", "S1+kb", "S5"]),
 }
 
 
@@ -52,7 +56,7 @@ def plan(grid, measured):
     specs = []
     for case, pattern, N_C, V_D, scale in itertools.product(wind_cases(g, measured), g["patterns"], g["N_C"], g["V_D"], g["scale"]):
         extra = ab and pattern in ab["patterns"] and N_C in ab["N_C"] and V_D in ab["V_D"]
-        specs.append(dict(case=case, pattern=pattern, N_C=N_C, V_D=V_D, scale=scale, methods=BASE + (ABLATION if extra else [])))
+        specs.append(dict(case=case, pattern=pattern, N_C=N_C, V_D=V_D, scale=scale, methods=g.get("base", BASE) + (ABLATION if extra else [])))
     for i, s in enumerate(specs):
         s["flight_id"] = i
     groups = {}

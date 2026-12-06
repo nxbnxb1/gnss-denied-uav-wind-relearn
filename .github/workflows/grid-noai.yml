@@ -1,0 +1,85 @@
+name: grid-noai
+# The trial design without the AI module: navigation filter only, "pattern vs straight on". No training, so it is fast.
+on:
+  workflow_dispatch:
+    inputs:
+      budget_min:
+        description: Time budget per flight shard [min]
+        default: "60"
+permissions:
+  contents: read
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy
+      - run: python scripts/check_config.py
+      - run: python scripts/run_grid.py --smoke
+  fly:
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/motus
+          key: wind-v2-motus-none
+          restore-keys: wind-v2-motus-
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/piano
+          key: wind-v2-piano-none
+          restore-keys: wind-v2-piano-
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/hartheim
+          key: wind-v2-hartheim-none
+          restore-keys: wind-v2-hartheim-
+      - run: python scripts/run_grid.py --grid noai --shard ${{ matrix.shard }} --of 20 --wind data/wind --out results/part_${{ matrix.shard }}.csv --budget-min ${{ inputs.budget_min }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.shard }}
+          path: results/
+          retention-days: 30
+  merge:
+    needs: fly
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      - run: |
+          python scripts/merge_grid.py results | tee report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report
+          path: |
+            report.md
+            results/
+          retention-days: 90

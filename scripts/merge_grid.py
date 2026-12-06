@@ -138,12 +138,12 @@ if __name__ == "__main__":
 
     for key, name in (("L100", "W = 100 m"), ("L200", "W = 200 m")):
         P(f"## 2. Blind distance, {name}\n")
-        P("| Method | Median [m] | 25 % | 75 % | Flights | Median wind error at hand-over [m/s] | k error | bias error [m/s²] |\n|---|---|---|---|---|---|---|---|")
+        P("| Method | Median [m] | 25 % | 75 % | Flights | Median wind error at the boundary [m/s] | k error | accel-bias error [m/s²] | tilt error [deg] | heading error [deg] |\n|---|---|---|---|---|---|---|---|---|---|")
         for m in ["S0", "S1", "S0t", "S1t", "S2", "S4", "S5"]:
             v = np.array([float(r[key]) for r in rows if r["method"] == m])
             if len(v):
-                e = [np.median([float(r[k]) for r in rows if r["method"] == m]) for k in ("err_w", "err_k", "err_b")]
-                P(f"| {m} | {np.median(v):.0f} | {np.percentile(v, 25):.0f} | {np.percentile(v, 75):.0f} | {len(v)} | {e[0]:.2f} | {100 * e[1]:.0f} % | {e[2]:.2f} |")
+                e = [np.median([float(r[k]) for r in rows if r["method"] == m]) for k in ("err_w", "err_k", "err_b", "err_tilt", "err_yaw")]
+                P(f"| {m} | {np.median(v):.0f} | {np.percentile(v, 25):.0f} | {np.percentile(v, 75):.0f} | {len(v)} | {e[0]:.2f} | {100 * e[1]:.0f} % | {e[2]:.2f} | {e[3]:.2f} | {e[4]:.2f} |")
         P("\nPaired comparisons, all wind:\n")
         P("\n".join(table(by_flight, COMPARE, key)))
         for kind in ("measured", "dryden"):
@@ -176,10 +176,10 @@ if __name__ == "__main__":
         t = json.load(open(a.train))
         P(f"\n## 5. AI training (Dryden only)\n\nTraining flights {t['n_train']}, validation flights {t['n_val']}. "
           f"Validation loss of an untrained network: {t['val_nll_untrained']:.2f}.\n")
-        P("| Network | Parameters | Validation loss | k error | bias error [m/s²] | prediction-bias error [m/s²] | error / stated sigma (1 = honest) |\n|---|---|---|---|---|---|---|")
+        P("| Network | Parameters | Validation loss | k error | bias error [m/s²] | error / stated sigma (1 = honest) |\n|---|---|---|---|---|---|")
         for k, v in t["models"].items():
             e = v["errors"]
-            P(f"| {k} | {v['params']} | {v['val_nll']:.2f} | {100 * e['k_rel_rmse']:.0f} % | {e['bm_rmse']:.3f} | {e['bp_rmse']:.3f} | {e['sigma_ratio_wind']:.2f} |")
+            P(f"| {k} | {v['params']} | {v['val_nll']:.2f} | {100 * e['k_rel_rmse']:.0f} % | {e['bm_rmse']:.3f} | {e['sigma_ratio_wind']:.2f} |")
         P("\nWind error of the AI report on validation flights [m/s RMS] by time since the start of blind flight "
           "(in brackets: error of always answering zero wind):\n")
         cuts = list(t["models"]["full"]["errors"]["wind_rmse_by_blind_time"])

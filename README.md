@@ -47,7 +47,7 @@ A simulation study for a quadrotor. This is an **extension** placed on top of a 
 
 ## Status
 
-The full pipeline exists in simulation: vehicle, controller, sensors, navigation filter, observer, AI module, blind flight, and the trial grid workflow. Results so far come only from the trial grid and are preliminary: in that run the pattern flight gave no measurable gain over the baseline filter (see [docs/results/small_grid_2026-12-06.md](docs/results/small_grid_2026-12-06.md)). No claim in this repository has been verified outside simulation.
+The full pipeline exists in simulation: vehicle, controller, sensors, navigation filter, observer, AI module, blind flight, and the trial grid workflow. Results so far come only from the trial grid and are preliminary: the first two trial runs showed no gain from the pattern or the AI module, but the second one traced this to a limit of the reduced navigation filter used then (see [docs/results/](docs/results/)); the filter has since been replaced by an error-state GNSS/INS filter and the runs are being repeated. No claim in this repository has been verified outside simulation.
 
 ## Run
 

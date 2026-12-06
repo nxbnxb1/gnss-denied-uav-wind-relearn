@@ -1,8 +1,8 @@
 """The AI extension: a small network that reads RAW sensor data and acts as a virtual sensor for the filter.
 
-Input: the 5 Hz sensor log since the start of the pattern (GNSS velocity while available, accelerometer, attitude,
+Input: the 5 Hz sensor log since the start of the pattern (GNSS velocity while available, accelerometer, the autopilot's attitude,
 and the plain time-integral of the accelerometer). It does not see any output of the navigation filter or of the
-batch observer. Output: wind, drag coefficient, accelerometer bias, prediction bias and how sure it is of each.
+batch observer. Output: wind, drag coefficient, accelerometer bias and how sure it is of each.
 The filter fuses these numbers like any other measurement, weighted by the stated uncertainty.
 
 Structure: shared 1-D convolutional trunk, a coarse wind estimate that selects the wind band, and one small head
@@ -17,9 +17,9 @@ N_CH = 11                                           # channels of the sensor log
 N_BANDS = 9
 CENTRES = np.arange(1.0, 10.0)                      # band j covers [c_j - 1, c_j + 1] m/s
 N_LAST = 16                                         # trunk steps (about 26 s) pooled as "recent" features
-N_OUT = 8                                           # theta = [w_N, w_E, k_x, k_y, bm_x, bm_y, bp_x, bp_y]
-MEAN0 = np.array([0, 0, K_NOM[0], K_NOM[1], 0, 0, 0, 0])                           # output of an untrained net
-SCALE = np.array([5.0, 5.0, 0.15 * K_NOM[0], 0.15 * K_NOM[1], 0.1, 0.1, 0.15, 0.15])  # units of the outputs
+N_OUT = 6                                           # theta = [w_N, w_E, k_x, k_y, accel bias x, accel bias y]
+MEAN0 = np.array([0, 0, K_NOM[0], K_NOM[1], 0, 0])                                  # output of an untrained net
+SCALE = np.array([5.0, 5.0, 0.15 * K_NOM[0], 0.15 * K_NOM[1], 0.1, 0.1])            # units of the outputs
 LS_LO, LS_HI = -4.0, 1.5                            # limits of log sigma (in SCALE units)
 CUTS = (0.0, 10.0, 20.0, 40.0, 60.0, 90.0, 120.0, 150.0)   # blind times [s] at which training labels are taken
 T_BLIND_REF, T_PAT_REF = 150.0, 150.0
@@ -56,7 +56,7 @@ def make_net(n_heads=N_BANDS, use_ins=True):
                 nn.init.zeros_(l.weight); nn.init.zeros_(l.bias)
 
         def forward(self, seq, side):
-            """seq (B, n, N_CH), side (B, 2) -> blended output (B, 16) and coarse wind (B, 2), both in SCALE units."""
+            """seq (B, n, N_CH), side (B, 2) -> blended output (B, 12) and coarse wind (B, 2), both in SCALE units."""
             if not self.use_ins:
                 seq = torch.cat([seq[:, :, :9], seq[:, :, 9:] * 0.0], 2)
             z = torch.relu(self.c3(torch.relu(self.c2(torch.relu(self.c1(seq.transpose(1, 2)))))))
@@ -73,7 +73,7 @@ def make_net(n_heads=N_BANDS, use_ins=True):
 
 
 def split(out):
-    """Network output (..., 16) -> mean and log sigma, both in SCALE units."""
+    """Network output (..., 12) -> mean and log sigma, both in SCALE units."""
     import torch
     return out[..., :N_OUT], torch.clamp(out[..., N_OUT:], LS_LO, LS_HI)
 
@@ -90,7 +90,7 @@ class Module:
         self.net.eval()
 
     def run(self, log, t_blind, T_pat):
-        """log: (n, N_CH) sensor log. Returns theta (8) and sigma (8) in physical units, and the coarse wind speed."""
+        """log: (n, N_CH) sensor log. Returns theta (6) and sigma (6) in physical units, and the coarse wind speed."""
         import torch
         side = torch.tensor([[t_blind / T_BLIND_REF, T_pat / T_PAT_REF]], dtype=torch.float32)
         with torch.no_grad():
