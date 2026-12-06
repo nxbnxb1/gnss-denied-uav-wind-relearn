@@ -10,6 +10,7 @@ name = "SK8"
 mass = 7.910           # kg, src CB Bảng II
 motor_to_motor = 1.0414  # m, src CB Bảng II (hiểu là đường chéo khung X: design)
 layout = "X"           # design, CB không nêu
+inertia_kgm2 = [0.35, 0.35, 0.60]   # design: ƯỚC LƯỢNG (4 cụm động cơ ~0,4 kg ở cuối tay 0,52 m + thân), CB không nêu
 
 [drag]                 # lực cản thân, hệ trục thân, F = -D2 * |v_air| * v_air
 D2 = [0.36, 0.28, 0.35]        # N s^2/m^2, src CB mục IV-B, khớp bậc hai
@@ -20,6 +21,7 @@ truth_vs_model_rel = 0.15      # design: bộ ước lượng không biết đú
 throttle = [0.40, 0.42, 0.44, 0.46, 0.48, 0.50, 0.52, 0.54, 0.56, 0.58, 0.60, 0.62, 0.64, 0.66, 0.68, 0.70, 0.75, 0.80, 0.90, 1.00]
 thrust_gf = [1068, 1151, 1264, 1357, 1454, 1543, 1666, 1804, 1975, 2082, 2178, 2311, 2486, 2659, 2765, 2921, 3376, 3767, 4514, 5372]
 torque_Nm = [0.16, 0.17, 0.20, 0.22, 0.24, 0.26, 0.29, 0.32, 0.35, 0.38, 0.41, 0.44, 0.47, 0.51, 0.53, 0.57, 0.65, 0.73, 0.91, 1.10]
+time_constant_s = 0.05              # design: ước lượng cho cánh 20 inch, chưa có nguồn
 rpm = [2729, 2828, 2947, 3069, 3189, 3286, 3410, 3559, 3705, 3818, 3938, 4050, 4151, 4308, 4407, 4611, 4973, 5230, 5698, 6276]
 
 [imu]                  # ICM-20689 (Pixhawk 4); src ICM

@@ -63,7 +63,7 @@ def pattern(name, T, V=5.0, R=40.0, yaw_rate=np.deg2rad(30)):
     return t, v, psi
 
 
-def sweep(T, v_lo, v_hi, period=40.0):
+def sweep(T, v_lo, v_hi, period=40.0, FS=FS):
     """Lượn vòng, mũi theo tiếp tuyến, tốc độ dao động hình sin giữa v_lo và v_hi.
     Tốc độ quay hướng = A_TURN / V nên gia tốc hướng tâm luôn bằng A_TURN: chậm thì vòng hẹp, nhanh thì vòng rộng."""
     t = np.arange(0, T, 1 / FS)
