@@ -70,7 +70,9 @@ $k$ là hệ số cản chia khối lượng. $b$ gộp độ lệch gia tốc k
 2. Nghiệm đó thật ra kém chắc chắn hơn bao nhiêu lần?
 3. Gió hôm nay đổi nhanh cỡ nào trong phút tới?
 
-Nó KHÔNG ước lượng vị trí, không thay bộ lọc, không chạy lúc bay thường, không chạy lúc bay mù.
+Nó KHÔNG ước lượng vị trí, không thay bộ lọc, không chạy lúc bay thường. Lúc bay mù nó không suy luận lại; chỉ có việc chọn lại nhánh để lấy $q_w$ (mục 4).
+
+Cách hiểu: huấn luyện ngoại tuyến bằng Dryden cho mạng hiểu biết CHUNG về cách gió dao động; bay hình là bước CHỈNH THEO HÔM NAY (gió, hệ số cản, độ lệch, chọn nhánh). Trọng số của mạng không đổi khi bay.
 
 **Vào:**
 
@@ -158,7 +160,9 @@ Bộ lọc nền chạy như thường nhưng không có GNSS:
 - dự đoán bằng gia tốc kế và con quay;
 - khí áp kế giữ độ cao, la bàn giữ hướng;
 - **phép đo lực cản (A1)** sửa vận tốc: từ $a$ suy ra $u$, cộng gió $\hat w$ ra vận tốc đất;
-- gió không còn đo được, nên $\hat w$ đứng yên và độ bất định của nó lớn dần theo $q_w$.
+- gió vẫn là trạng thái của bộ lọc và vẫn được cập nhật. Gia tốc kế cho hai thứ cùng lúc: cộng dồn gia tốc cho biết vận tốc đất đổi bao nhiêu (ngắn hạn), lực cản cho biết tốc độ khí. Hiệu của hai cái là gió. Nên **gió đổi nhanh (vài giây tới vài chục giây) vẫn theo được**; **gió đổi chậm (cỡ phút)** thì lẫn với độ trôi của gia tốc kế và không tách được. Ranh giới nhanh/chậm phụ thuộc chất lượng cảm biến, phải đo bằng mô phỏng.
+
+**Đổi nhánh khi bay mù** (ý của tác giả, 2026-12-06). Mỗi nhánh của Khối 2 có thêm một giá trị $q_w$ đặc trưng cho dải gió của nó. Khi gió do bộ lọc ước lượng $\lVert\hat w(t)\rVert$ chuyển sang dải khác thì trộn lại hai nhánh kề theo cùng công thức $\alpha_j(W)$ và cập nhật $q_w$. Phần dịch nghiệm $\Delta$ và hệ số nới $s$ chỉ dùng một lần lúc bàn giao, không tính lại. Giới hạn: càng bay mù lâu thì $\hat w$ càng kém tin, nên việc đổi nhánh chỉ đáng tin ở đoạn đầu; phải thử xem có lợi không (so với giữ nguyên nhánh).
 
 **Ra:** vị trí ước lượng $\hat p(t)$ và độ bất định $\sigma_p(t)$. Từ $\sigma_p$ máy bay tự biết khi nào sai số có thể vượt nửa hành lang.
 
