@@ -59,6 +59,7 @@ class EKF:
         self.P = np.diag(np.array([2, 2, 0.2, 0.2, 3, 3, sb, sb, sb, sb, 0, 0], float) ** 2)
         self.P[IK, IK] = np.diag((k_sigma_rel * self.x[IK]) ** 2)
         self.q_wind = Q_WIND
+        self.r_drag = R_DRAG
         self.wind_truth = None                 # oracle only: callable giving the true wind
         self.t = 0.0
 
@@ -114,7 +115,7 @@ class EKF:
         H[:, IV], H[:, IW] = Hv, -Hv
         H[0, 8] = H[1, 9] = 1.0
         H[0, 10], H[1, 11] = hk
-        self._update(H, a_xy - h, np.array([R_DRAG, R_DRAG]))
+        self._update(H, a_xy - h, np.array([self.r_drag, self.r_drag]))
 
     def fix(self, idx, val, var=1e-10):
         """Set states to known values with (almost) zero variance."""
@@ -145,4 +146,5 @@ class EKF:
     def copy(self):
         e = EKF.__new__(EKF)
         e.x, e.P, e.q_wind, e.wind_truth, e.t = self.x.copy(), self.P.copy(), self.q_wind, self.wind_truth, self.t
+        e.r_drag = self.r_drag
         return e

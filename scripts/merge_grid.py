@@ -14,7 +14,10 @@ from collections import defaultdict
 
 import numpy as np
 
-COMPARE = [("S1", "S0", "pattern flight vs none (baseline filter)"),
+COMPARE = [("S1", "S0", "pattern flight vs straight on (baseline filter)"),
+           ("S1t", "S0t", "pattern flight vs straight on (baseline filter, alternative tuning)"),
+           ("S0t", "S0", "alternative tuning vs default tuning, straight on"),
+           ("S1t", "S1", "alternative tuning vs default tuning, after pattern"),
            ("S4", "S1", "baseline filter + AI vs baseline filter"),
            ("S4", "S2", "AI vs classical batch observer"), ("S2", "S1", "classical batch observer vs baseline filter"),
            ("S5", "S4", "oracle vs AI (head-room left)")]
@@ -114,9 +117,13 @@ if __name__ == "__main__":
     for fl in by_flight.values():
         if "S0" in fl:
             r = fl["S0"]; s0[(r["case_id"], r["T_C"], r["V_D"], r["scale"])].add(round(float(r["L100"]), 6))
-    multi = [v for v in s0.values()]
-    P(f"- Placebo / determinism: S0 (no pattern) gave identical results across pattern levels and machines in "
-      f"{sum(len(v) == 1 for v in multi)} of {len(multi)} groups.")
+    n0 = defaultdict(int)
+    for fl in by_flight.values():
+        if "S0" in fl:
+            r = fl["S0"]; n0[(r["case_id"], r["T_C"], r["V_D"], r["scale"])] += 1
+    multi = [v for k, v in s0.items() if n0[k] > 1]
+    P(f"- Placebo / determinism: S0 (no pattern) gave identical results in {sum(len(v) == 1 for v in multi)} of {len(multi)} "
+      f"groups of flights that share the wind case, the time before the boundary and the speed.")
     worse = tot = 0
     for fl in by_flight.values():
         if "S5" in fl:
@@ -132,7 +139,7 @@ if __name__ == "__main__":
     for key, name in (("L100", "W = 100 m"), ("L200", "W = 200 m")):
         P(f"## 2. Blind distance, {name}\n")
         P("| Method | Median [m] | 25 % | 75 % | Flights | Median wind error at hand-over [m/s] | k error | bias error [m/s²] |\n|---|---|---|---|---|---|---|---|")
-        for m in ["S0", "S1", "S2", "S4", "S5"]:
+        for m in ["S0", "S1", "S0t", "S1t", "S2", "S4", "S5"]:
             v = np.array([float(r[key]) for r in rows if r["method"] == m])
             if len(v):
                 e = [np.median([float(r[k]) for r in rows if r["method"] == m]) for k in ("err_w", "err_k", "err_b")]
@@ -145,22 +152,22 @@ if __name__ == "__main__":
         P("")
 
     P("## 3. Factors (median blind distance [m], W = 100 m)\n")
-    for fac in ("pattern", "T_C", "V_D", "wind_set"):
+    for fac in ("pattern", "N_C", "V_D", "wind_set"):
         levels = sorted({r[fac] for r in rows})
         P(f"| Method | " + " | ".join(f"{fac}={l}" for l in levels) + " |\n|" + "---|" * (len(levels) + 1))
-        for m in ["S0", "S1", "S2", "S4", "S5"]:
+        for m in ["S0", "S1", "S0t", "S1t", "S2", "S4", "S5"]:
             P(f"| {m} | " + " | ".join(f"{np.median([float(r['L100']) for r in rows if r['method'] == m and r[fac] == l] or [np.nan]):.0f}" for l in levels) + " |")
         P("")
     P("Wind speed class (mean wind during the pattern):\n")
     P("| Method | < 3 m/s | 3–6 m/s | ≥ 6 m/s |\n|---|---|---|---|")
-    for m in ["S0", "S1", "S2", "S4", "S5"]:
+    for m in ["S0", "S1", "S0t", "S1t", "S2", "S4", "S5"]:
         cells = []
         for lo, hi in ((0, 3), (3, 6), (6, 99)):
             v = [float(r["L100"]) for r in rows if r["method"] == m and lo <= float(r["wind_speed"]) < hi]
             cells.append(f"{np.median(v):.0f} (n={len(v)})" if v else "–")
         P(f"| {m} | " + " | ".join(cells) + " |")
 
-    P("\n## 4. Component study (sweep pattern, 120 s; W = 100 m)\n")
+    P("\n## 4. Component study (sweep pattern, 3 cycles; W = 100 m)\n")
     P("\n".join(table(by_flight, ABL, "L100")))
     P("\nSame, W = 200 m:\n")
     P("\n".join(table(by_flight, ABL, "L200")))

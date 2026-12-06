@@ -12,7 +12,7 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 from sim import ai, flight
 
-N_MAX = int((120.0 + flight.T_RUN + flight.T_TRAIN_BLIND) * ai.FS)   # longest log: pattern + run-in + blind part
+N_MAX = int((flight.pattern_time('circle', 3, 5.0) + flight.T_RUN + flight.T_TRAIN_BLIND) * ai.FS) + 1   # longest log
 
 
 def one(seed):

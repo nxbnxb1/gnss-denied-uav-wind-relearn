@@ -162,12 +162,23 @@ Now every flight has a 30 s run-in with GNSS after the pattern: turn to the entr
 0.5 rad/s and 2 m/s² lateral), reach the entry speed (1.5 m/s²), then cross the boundary flying straight. S0 flies
 straight on the entry heading all the time and never turns. Blind distance is counted from the boundary.
 
-## 5d. Lead-in (2026-12-06)
+## 5d. Lead-in, pattern cycles, baseline tuning (2026-12-06)
 
-Every test flight now starts with 5000 m of straight flight with GNSS towards the boundary (the normal mission), so
-the baseline filter has settled before the comparison starts. It depends on the wind case, so it cannot be shared
-between wind cases; inside one flight it is simulated once and every method branches from its end state.
-AI training flights keep a 20 s lead-in, because the AI log only starts at the pattern.
+- **Lead-in.** Every wind case starts with 5000 m of straight flight with GNSS towards the boundary at 8 m/s (the
+  normal mission), so the baseline filter has settled. It depends only on the wind case, so it is flown once per
+  wind case; every pattern, cycle count, entry speed and method starts from a copy of its end state. Consequence:
+  flights with a longer pattern cross the boundary later and meet slightly later wind. Inside a flight the straight
+  arm and the pattern arm still cross at the same moment. AI training flights keep a 20 s lead-in, because the AI
+  log only starts at the pattern.
+- **Pattern length in completed cycles**, not seconds: 1 or 3 cycles. One cycle = one full speed sweep
+  (8 → 14 → 2 → 8 m/s, 40 s) for "sweep", one full lap for "circle" (31–50 s depending on speed). The straight arm
+  flies straight for the same time.
+- **Work unit = wind case.** Shards receive whole wind cases (shuffled), not single flights.
+- **Baseline tuning.** In long straight flight with gusts the baseline filter cannot separate wind from the
+  drag-measurement bias; with the default tuning (wind process noise 0.05, drag noise 0.2 m/s²) its wind error at
+  the boundary reached 1–2.5 m/s in spot checks. Because the pattern-vs-straight comparison depends on this, the
+  grid also runs S0t/S1t with an alternative tuning (0.2 and 0.5 m/s²). The alternative values come from one spot
+  check, they are not optimised.
 
 ## 6. Cost on GitHub
 
