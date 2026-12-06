@@ -76,23 +76,23 @@ $$\delta v = \underbrace{[\,I,\ \ -R\,\mathrm{diag}(u/c),\ \ R\,C^{-1}\,]}_{G(\p
 
 Hệ quả quan trọng của (5): thứ quyết định quãng đường là **tổ hợp** $G\,\delta\theta$, không phải sai số từng tham số riêng lẻ. Sai số gió và sai số độ lệch có thể lớn mà triệt tiêu nhau ở đúng hướng bay vào. Vì vậy kết quả pha C phải được đưa vào bộ lọc **kèm ma trận hiệp phương sai đầy đủ**, không chỉ các phương sai riêng.
 
-**Tính thử** (`scripts/observability.py`; gió nền 5 m/s, gió giật σ = 1 m/s với τ = 10 s, bay vào 5 m/s, W = 100 m). Đây là cận lý thuyết với gió nền hằng, chưa phải mô phỏng:
+**Tính thử** (`scripts/observability.py`; gió nền 5 m/s, gió giật σ = 1 m/s với τ = 10 s, sai số vận tốc GNSS 0,05 m/s, tiên nghiệm của $b$ là 0,8 m/s², bay vào 5 m/s, W = 100 m). Đây là cận lý thuyết với gió nền hằng, chưa phải mô phỏng:
 
 | Hình bay | L* dự đoán sau 30 s | 60 s | 120 s | 300 s |
 |---|---|---|---|---|
-| thẳng, giữ hướng | 55 m | 55 | 56 | 56 |
-| tròn, mũi giữ nguyên | 59 | 62 | 63 | 64 |
-| treo + xoay mũi | 118 | 147 | 175 | 204 |
-| đi-về 2 đường vuông góc, 3 tốc độ | 105 | 154 | 256 | 435 |
-| số tám + quét mũi | 123 | 168 | 230 | 358 |
-| vuông, mũi theo cạnh | 88 | 202 | 280 | 437 |
-| tròn, mũi theo tiếp tuyến | 122 | 199 | 278 | 438 |
+| thẳng, giữ hướng | 36 m | 36 | 36 | 36 |
+| tròn, mũi giữ nguyên | 37 m | 38 | 38 | 38 |
+| treo + xoay mũi | 116 m | 146 | 174 | 204 |
+| đi-về 2 đường vuông góc, 3 tốc độ | 103 m | 153 | 255 | 434 |
+| số tám + quét mũi | 119 m | 166 | 228 | 357 |
+| vuông, mũi theo cạnh | 84 m | 200 | 278 | 435 |
+| tròn, mũi theo tiếp tuyến | 118 m | 197 | 276 | 436 |
 
 Đọc bảng:
 - Không đổi hướng mũi thì gần như không học được gì, dù bay bao lâu.
 - Treo và xoay mũi tốt lúc đầu nhưng chững lại, vì không tách được hệ số cản.
 - Hình tròn mũi theo tiếp tuyến là hình đơn giản nhất mà đạt mức cao nhất.
-- Giá trị tuyệt đối phụ thuộc các giả định chưa có nguồn (σ gió giật, τ, sai số vận tốc GNSS, tiên nghiệm). Chỉ nên tin thứ hạng, và phải kiểm lại bằng mô phỏng.
+- Giá trị tuyệt đối phụ thuộc các giả định chưa có nguồn (σ gió giật, τ, tiên nghiệm). Chỉ nên tin thứ hạng, và phải kiểm lại bằng mô phỏng.
 
 ## 5. Mô-đun AI (đề xuất)
 
@@ -128,9 +128,38 @@ Trong đó $\delta v_D$ là sai số vận tốc thật ở pha D tính theo (5)
 
 **Phép so sánh cô lập đóng góp của AI:** cùng hình bay, cùng dữ liệu; (a) chỉ $\hat\theta_{LS}$ với hiệp phương sai công thức; (b) $\hat\theta_{LS}$ với $n_\text{eff}$ hiệu chỉnh tay; (c) mô-đun AI.
 
-## 6. Việc tiếp theo
+## 6. Đối chiếu với tài liệu (đã đọc toàn văn, 2026-12-06)
+
+Các con số dưới đây cần mở PDF kiểm lại trước khi trích dẫn.
+
+| Bài | Trạng thái và phép đo | Mô hình cản | Hệ số cản | Độ lệch gia tốc kế | Độ bất định | Kết quả |
+|---|---|---|---|---|---|---|
+| PX4 EKF2 (mã nguồn) | gió, độ lệch là trạng thái; đo lực riêng ngang | bậc hai + bậc nhất | tham số cố định | trạng thái | hiệp phương sai EKF, $q_w$ cố định | – |
+| Chen, Revard, Bai, Jacob, "Comparison of Nonlinear Filters for Quadcopter Wind Estimation" | $(x, v_r, q, v_w)$; đo vị trí GPS, gia tốc kế, từ kế; không dùng vận tốc GPS | bậc hai, hệ thân: $f_d = -\tfrac12\rho D\lVert v_r\rVert v_r$ | hiệu chỉnh trước bằng hồi quy, cần máy đo gió | giả định đã hiệu chỉnh hết | hiệp phương sai EKF | bay thật, treo: RMSE gió ngang 1,0–1,5 m/s; EKF bất biến tốt nhất về trung bình |
+| Wetz, Wildmann, Beyrich, AMT 14 (2021) | không có bộ lọc; đảo đại số từ góc chúc | bậc hai, diện tích cản phụ thuộc góc chúc: $c_dA = 0{,}03 - 0{,}047\,\theta$ | hiệu chỉnh với tháp đo gió | không xét; lệch góc lắp tới ±4,3° | không | treo: 0,25 m/s (trung bình 10 phút), 0,35 m/s (2 phút) |
+| van Baasbank, luận văn TU Delft 2023 | lọc hạt 15 trạng thái, hệ số cản là trạng thái | bậc nhất tốt ở tốc độ khí thấp, bậc hai tốt từ khoảng 13 m/s | chỉnh lại theo máy đo gió; khác nhau giữa treo và bay (0,14 / 0,55 / 1,70) | không có | lọc hạt | 0,4–3,0 m/s; kém khi bay xuôi gió |
+| Schiano và cộng sự, IMAV 2014 | không có bộ ước lượng | bậc hai, đo trong hầm gió, cánh quạt không quay | $c_dA$ 0,012–0,015 m², đổi theo hướng mũi | – | – | chỉ là số đo lực cản |
+| Allison, Bai, Jayaraman, arXiv:1907.05720 | LSTM 2×100 (khoảng 122 nghìn tham số), chạy độc lập; vào: vị trí, góc nghiêng, cửa sổ 1 s | ẩn trong trọng số | ẩn trong trọng số | không | không | mô phỏng; huấn luyện gió hằng từng đoạn, thử trên Dryden và LES; mỗi kiểu quỹ đạo phải một mạng riêng |
+| Revach và cộng sự, KalmanNet, arXiv:2107.10043 | GRU thay phần tính hệ số khuếch đại Kalman | – | – | – | **bỏ hẳn hiệp phương sai** | bằng hoặc hơn EKF khi mô hình sai; bản nhỏ khoảng 25 nghìn tham số |
+
+**Chỗ trống mà thiết kế ở mục 3–5 lấp:**
+1. Chưa bài nào ước lượng **đồng thời** gió, hệ số cản và độ lệch gia tốc kế mà không cần máy đo gió tham chiếu. Tất cả đều cố định hệ số cản từ trước hoặc bỏ qua độ lệch.
+2. Chưa mô-đun học máy nào **trả về độ bất định**. Allison chạy độc lập, KalmanNet bỏ hiệp phương sai. Thiết kế ở đây giữ nguyên EKF và chỉ đưa vào một phép đo giả có hiệp phương sai.
+3. Chưa bài nào nối sai số tham số với **độ trôi khi bay mù** như công thức (5).
+
+**Điều chỉnh thiết kế rút từ tài liệu:**
+- **Mô hình cản phải có cả hai số hạng** $c_1 u + c_2\lVert u\rVert u$ (van Baasbank; PX4 cũng vậy). Mục 2–4 mới dùng bậc nhất để có nghiệm đóng; bước sau phải mở rộng.
+- **Tiên nghiệm của $b$ phải rộng.** Lệch góc lắp 4,3° tương đương $g\sin 4{,}3° \approx 0{,}74$ m/s² (Wetz), lớn hơn dung sai gia tốc kế. Đã đặt 0,8 m/s².
+- **Sai số vận tốc GNSS** NEO-M8N: 0,05 m/s (Wetz, Bảng B1). Đã dùng trong tính toán.
+- **Không dùng mô hình lực đẩy cho kênh ngang.** Bản đồ PWM → lực đẩy chỉ chính xác khoảng 10 % (van Baasbank). Dùng lực riêng ngang của gia tốc kế như (1) thì lực đẩy không xuất hiện.
+- **Đặc trưng đầu vào cho mạng:** dùng phần dư và hiệu sai phân thay vì giá trị thô (KalmanNet cho thấy đây là thứ giúp mạng dùng được trên chuỗi dài hơn lúc huấn luyện). Mục 5 đã dùng phần dư của bình phương tối thiểu.
+- **Huấn luyện trên gió tổng hợp đơn giản có chuyển được sang gió khác** (Allison: gió hằng từng đoạn → Dryden, LES), nhưng mạng phụ thuộc kiểu quỹ đạo. Vì vậy phải ngẫu nhiên hoá hình bay, tốc độ, thời lượng khi huấn luyện, hoặc mỗi hình một mạng.
+- **Mức chuẩn để so:** bộ lọc có hệ số cản hiệu chỉnh sẵn đạt RMSE gió 1,0–1,5 m/s khi treo (Chen).
+
+## 7. Việc tiếp theo
 
 - Kiểm thứ hạng ở mục 4 bằng mô phỏng 6 bậc tự do.
-- Thay cản bậc nhất bằng mô hình có cả hai số hạng như PX4, xem thứ hạng có đổi không.
-- Tìm nguồn cho σ gió giật, τ và sai số vận tốc GNSS.
-- Tài liệu đang đọc để đối chiếu công thức: Chen và cộng sự (so sánh bộ lọc phi tuyến), Schiano và cộng sự, Allison và cộng sự (học máy), KalmanNet, Wetz và cộng sự. Kết quả sẽ thêm vào mục 7.
+- Mở rộng (1)–(5) sang mô hình cản hai số hạng; xem thứ hạng hình bay có đổi không.
+- Tìm nguồn cho σ gió giật và τ (lấy từ chính 3 bộ gió đo thật, phần phát triển).
+- Đọc Klein và cộng sự (ICASSP 2022) về lấy hiệp phương sai từ KalmanNet; đọc bài EKF bất biến của Chen, Bai, Taylor (ACC 2022).
+- Cài EKF bất biến của Chen làm một phương pháp so sánh.

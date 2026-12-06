@@ -52,7 +52,7 @@ rate_hz = 5
 cep_m = 2.5                        # Bảng 1, ngang, GPS + GLONASS
 white_frac = 0.3                   # design, datasheet không tách
 corr_time_s = 60                   # design
-# vel_sigma_mps: CHƯA CÓ. Cần đọc datasheet (xem CONFIG_CHECK.md), vì pha C dùng vận tốc GNSS.
+vel_sigma_mps = 0.05               # src Wetz 2021 Bảng B1 (tạm), cần đối chiếu datasheet
 
 [sensor_error_cases]   # hệ số nhân lên mọi sai số cảm biến; design
 nominal = 1.0

@@ -11,9 +11,9 @@ M = 7.910
 C_TRUE = np.array([2.74, 1.44]) / M      # 1/s, lực cản tuyến tính trục thân x, y chia khối lượng
 SIG_GUST = 1.0                           # m/s, độ lệch chuẩn gió giật (giả định)
 TAU_GUST = 10.0                          # s, thời gian tương quan của gió giật (giả định)
-SIG_VGNSS = 0.1                          # m/s, sai số vận tốc GNSS (giả định)
+SIG_VGNSS = 0.05                         # m/s, sai số vận tốc GNSS NEO-M8N (Wetz 2021, Bảng B1)
 SIG_ACC = 0.02                           # m/s^2, nhiễu gia tốc kế sau lọc (giả định, nhỏ)
-PRIOR = np.array([10, 10, 0.3 * C_TRUE[0], 0.3 * C_TRUE[1], 0.45, 0.45])  # sigma tiên nghiệm: gió, c, b
+PRIOR = np.array([10, 10, 0.3 * C_TRUE[0], 0.3 * C_TRUE[1], 0.8, 0.8])    # sigma tiên nghiệm: gió, c, b (b gồm cả lệch góc lắp, Wetz 2021)
 FS = 5.0                                 # Hz, tần số mẫu của pha C
 V_IN, W_HALF = 5.0, 50.0                 # tốc độ bay vào; nửa bề rộng hành lang (W = 100 m)
 

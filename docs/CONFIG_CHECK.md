@@ -38,3 +38,9 @@ Các giá trị dưới đây mới được chép từ ghi chép của dự án
 6. **Độ lệch gia tốc kế trong lúc bay.** Mới có dung sai ban đầu và hệ số nhiệt. Chưa có mô hình trôi theo thời gian có nguồn.
 7. **Sai số hướng mũi 1° là lựa chọn thiết kế**, chưa có nguồn đo trên quadrotor đang bay.
 8. **Khung nặng 7,9 kg.** Thời hằng m/D1 khoảng 2,9 s. Các bài hiệu chỉnh hình bay đã đọc phần lớn dùng máy nhỏ hơn nhiều; cần cân nhắc thêm một khung nhỏ để kết luận về hình bay không phụ thuộc một máy.
+
+## Bổ sung 2026-12-06 (sau khi đọc bài hội nghị của Chen, Revard, Bai, Jacob)
+
+9. **Nghi vấn hệ số ½ρ ở lực cản.** Bài hội nghị cùng nhóm, cùng máy SK8 (cùng đa thức lực đẩy 78,2270; 1,0525; …) viết $f_d = -\tfrac12\rho\,D\,\lVert v_r\rVert v_r$ với $D = \mathrm{diag}(0{,}36;\ 0{,}28;\ 0{,}35)$. Theo cách viết đó $D$ có đơn vị m² và lực cản ở 7 m/s chỉ là 10,8 N (trục x), không phải 17,6 N như `config/uav.toml` đang hiểu (coi 0,36 là N·s²/m²). Hai cách hiểu lệch nhau 1,63 lần. Phải đọc bài TAES 2026 để biết cách nào đúng; cho tới lúc đó coi hệ số cản của khung này là chưa chắc chắn.
+10. **Sai số vận tốc GNSS đã có nguồn tạm:** 0,05 m/s cho NEO-M8N (Wetz và cộng sự 2021, Bảng B1). Cần đối chiếu datasheet.
+11. Bài hội nghị không in khối lượng, mật độ không khí, Q, R.
