@@ -7,6 +7,7 @@ S0 & Không quay ra: bay thẳng, bộ lọc nền (cắt ranh giới cùng th�
 S1 & Quay ra, bay hình, vào lại; bộ lọc nền & kiểm phần đề xuất 1\\
 \textbf{S4} & Quay ra, bay hình, vào lại; bộ lọc nền + AI & \textbf{phương án đề xuất đầy đủ}\\
 S0a & Bay thẳng vào, bộ lọc nền + AI (AI bật trước ranh giới, không bay hình) & tách công của AI khỏi công của hình bay\\
+S0k, S1k & Như S0, S1 nhưng bộ lọc tự ước lượng thêm hệ số cản $k$ trong lúc bay ($\sigma$ ban đầu 30\,\%, \Own). Kỹ thuật thêm tham số vào trạng thái bộ lọc là \Std{}, đã dùng cho hệ số cản quadrotor trong \cite{shastry2021,shastry2023,leishman2014}; PX4 không làm việc này \cite{px4} & có cần AI để học $k$ không; đối thủ trực tiếp của AI\\
 S0t, S1t & Như S0, S1 với bộ chỉnh thay thế & độ nhạy theo cách chỉnh bộ lọc\\
 S2 & Bay hình; ước lượng gió, $k$, bias bằng bình phương tối thiểu phi tuyến Gauss--Newton trên cả đoạn bay hình rồi nạp vào bộ lọc & đối thủ cổ điển (phương pháp \Std{}, kiểu \cite{hattenberger2022})\\
 S1+w & Bay hình; bộ lọc được cho biết \emph{gió thật} suốt chặng mù & trần lý thuyết của ``biết gió''\\
@@ -18,7 +19,6 @@ S4-blind & AI chỉ báo trong lúc bay mù & công của phần ``trong bay mù
 S4-rep & Báo cáo AI ghi đè trạng thái bộ lọc & hợp nhất hay ghi đè\\
 S4-1h & AI một đầu thay vì 9 dải gió & công của chia dải\\
 S4-noins & AI không có kênh tích phân gia tốc kế & công của kênh 10--11\\
-S1k & Bộ lọc nền tự ước lượng $k$ trực tuyến ($\sigma$ ban đầu 30\,\%) & có cần AI để học $k$ không\\
 S1+kb & Được cho biết $k$ và mọi bias thật (gió thì không) & trần của ``biết $k$, bias''\\
 \bottomrule
 \end{longtable}
@@ -60,8 +60,8 @@ Tốc độ bay mù $V_D$ & 2, 5, 8, 11, 14 m/s\\
 Điều kiện gió đo thật & khoảng \textbf{132 ca}, chia đều cho mọi ngày hợp lệ của ba bộ (càng nhiều ngày thì mỗi ngày càng ít đoạn; mỗi đoạn bắt đầu ở một giờ ngẫu nhiên). Số ngày chính xác được in ra khi đóng băng bộ gió\\
 Điều kiện gió Dryden & gió trung bình 2, 4, 6, 8, 10 m/s $\times$ cường độ 0{,}5; 1; 2 $\times$ 3 hạt giống = \textbf{45 ca}\\
 Mức sai số cảm biến & 1 (toàn bộ lưới); 0{,}1 và 0{,}01 ở nhánh sweep, 2 vòng, cả 5 tốc độ\\
-Phương án mỗi chuyến & 8 phương án: S0, S1, S0a, S4, S0t, S1t, S2, S1+w; thêm 8 biến thể ở ô sweep, 2 vòng, 8 m/s\\\midrule
-Tổng & khoảng 177 điều kiện gió $\times$ (75 + 10) chuyến $\approx$ \textbf{15\,000 chuyến}, khoảng 120 nghìn chặng bay mù\\
+Phương án mỗi chuyến & 10 phương án: S0, S1, S0k, S1k, S0a, S4, S0t, S1t, S2, S1+w; thêm 7 biến thể ở ô sweep, 2 vòng, 8 m/s\\\midrule
+Tổng & khoảng 177 điều kiện gió $\times$ (75 + 10) chuyến $\approx$ \textbf{15\,000 chuyến}, khoảng 150 nghìn chặng bay mù\\
 \bottomrule\end{tabularx}\end{center}
 Mọi mức trong bảng là \Own. Dải 2--14 m/s phủ từ gần treo tới sát tốc độ tối đa của khung máy (14{,}7 m/s), cùng dải tốc độ mà \cite{bramati2022} đã bay (1--14 m/s).
 

@@ -16,6 +16,11 @@ import numpy as np
 
 COMPARE = [("S4", "S0", "PROPOSED (turn back, pattern, AI) vs straight on"),
            ("S1", "S0", "pattern flight vs straight on (baseline filter)"),
+           ("S1k", "S0k", "pattern flight vs straight on (filter that estimates the drag coefficient)"),
+           ("S1k", "S1", "pattern: filter that estimates the drag coefficient vs baseline filter"),
+           ("S0k", "S0", "straight on: filter that estimates the drag coefficient vs baseline filter"),
+           ("S1k", "S0", "turn back, pattern, drag coefficient estimated (no AI) vs straight on"),
+           ("S4", "S1k", "AI vs filter that estimates the drag coefficient"),
            ("S0a", "S0", "AI without pattern vs straight on"),
            ("S4", "S0a", "pattern + AI vs AI without pattern"),
            ("S1t", "S0t", "pattern flight vs straight on (baseline filter, alternative tuning)"),
@@ -144,7 +149,7 @@ if __name__ == "__main__":
     for key, name in (("L100", "W = 100 m"), ("L200", "W = 200 m")):
         P(f"## 2. Blind distance, {name}\n")
         P("| Method | Median [m] | 25 % | 75 % | Flights | Median wind error at the boundary [m/s] | k error | accel-bias error [m/s²] | tilt error [deg] | heading error [deg] |\n|---|---|---|---|---|---|---|---|---|---|")
-        for m in ["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"]:
+        for m in ["S0", "S1", "S0k", "S1k", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"]:
             v = np.array([float(r[key]) for r in rows if r["method"] == m])
             if len(v):
                 e = [np.median([float(r[k]) for r in rows if r["method"] == m]) for k in ("err_w", "err_k", "err_b", "err_tilt", "err_yaw")]
@@ -162,19 +167,19 @@ if __name__ == "__main__":
     P("## 2b. Which pattern, how many cycles, which speed (paired change of blind distance, W = 100 m; 90 % interval)\n")
     for fac in ("pattern", "N_C", "V_D"):
         levels = sorted({r[fac] for r in rows}, key=lambda s: (len(s), s) if fac != "pattern" else (0, s))
-        P(f"| {fac} | S1 vs S0 | S4 vs S0 | S4 vs S1 | S1t vs S0t | flights |\n|---|---|---|---|---|---|")
+        P(f"| {fac} | S1 vs S0 | S1k vs S0k | S4 vs S0 | S4 vs S1 | S1t vs S0t | flights |\n|---|---|---|---|---|---|---|")
         for l in levels:
             cells = []
-            for a_, b_ in (("S1", "S0"), ("S4", "S0"), ("S4", "S1"), ("S1t", "S0t")):
+            for a_, b_ in (("S1", "S0"), ("S1k", "S0k"), ("S4", "S0"), ("S4", "S1"), ("S1t", "S0t")):
                 rb = boot(*paired(by_flight, a_, b_, "L100", lambda r, l=l, fac=fac: r[fac] == l))
                 cells.append("–" if rb is None else f"{pct(rb[0])} ({pct(rb[1])} … {pct(rb[2])})")
             P(f"| {l} | " + " | ".join(cells) + f" | {sum(1 for fl in by_flight.values() if 'S1' in fl and fl['S1'][fac] == l)} |")
         P("")
-    P("| pattern × cycles | S1 vs S0 | S4 vs S0 |\n|---|---|---|")
+    P("| pattern × cycles | S1 vs S0 | S1k vs S0k | S4 vs S0 |\n|---|---|---|---|")
     for pt in sorted({r["pattern"] for r in rows}):
         for nc in sorted({r["N_C"] for r in rows}, key=float):
             cells = []
-            for a_, b_ in (("S1", "S0"), ("S4", "S0")):
+            for a_, b_ in (("S1", "S0"), ("S1k", "S0k"), ("S4", "S0")):
                 rb = boot(*paired(by_flight, a_, b_, "L100", lambda r, pt=pt, nc=nc: r["pattern"] == pt and r["N_C"] == nc))
                 cells.append("–" if rb is None else f"{pct(rb[0])} ({pct(rb[1])} … {pct(rb[2])})")
             P(f"| {pt} × {nc} | " + " | ".join(cells) + " |")
@@ -183,12 +188,12 @@ if __name__ == "__main__":
     for fac in ("pattern", "N_C", "V_D", "wind_set"):
         levels = sorted({r[fac] for r in rows})
         P(f"| Method | " + " | ".join(f"{fac}={l}" for l in levels) + " |\n|" + "---|" * (len(levels) + 1))
-        for m in ["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"]:
+        for m in ["S0", "S1", "S0k", "S1k", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"]:
             P(f"| {m} | " + " | ".join(f"{np.median([float(r['L100']) for r in rows if r['method'] == m and r[fac] == l] or [np.nan]):.0f}" for l in levels) + " |")
         P("")
     P("Wind speed class (mean wind during the pattern):\n")
     P("| Method | < 3 m/s | 3–6 m/s | ≥ 6 m/s |\n|---|---|---|---|")
-    for m in ["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"]:
+    for m in ["S0", "S1", "S0k", "S1k", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"]:
         cells = []
         for lo, hi in ((0, 3), (3, 6), (6, 99)):
             v = [float(r["L100"]) for r in rows if r["method"] == m and lo <= float(r["wind_speed"]) < hi]

@@ -39,12 +39,12 @@ GRIDS = {
                   scale_arm=dict(patterns=["sweep"], N_C=[2]),
                   dryden=([2.0, 4.0, 6.0, 8.0, 10.0], 3), intensity=[0.5, 1.0, 2.0], id_base=300000,
                   measured=("all", 12), measured_total=132,
-                  base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
+                  base=["S0", "S1", "S0k", "S1k", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
                   ablation=dict(patterns=["sweep"], N_C=[2], V_D=[8.0])),
     # two flights with every method of the final grid: end-to-end check of the pipeline and of the report
     "check": dict(patterns=["sweep", "hover"], N_C=[2], V_D=[8.0], scale=[1.0, 0.1], scale_arm=dict(patterns=["sweep"], N_C=[2]),
                   dryden=([5.0], 1), id_base=900000, measured=("all", 0),
-                  base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
+                  base=["S0", "S1", "S0k", "S1k", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
                   ablation=dict(patterns=["sweep"], N_C=[2], V_D=[8.0])),
 }
 

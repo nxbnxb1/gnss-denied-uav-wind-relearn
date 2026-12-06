@@ -405,7 +405,7 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
 
 def configure(method, state, obs, truth, wind, models):
     """Build the filter each method starts the blind leg with. Returns (ekf, AI module used in blind flight or None).
-    S0, S1  baseline filter as it is            S1k  baseline with the drag coefficient as online states
+    S0, S1  baseline filter as it is            S0k, S1k  baseline with the drag coefficient as online states
     S0t, S1t  baseline filter with the alternative tuning (larger wind process noise and drag measurement noise)
     S2      batch observer (classical competitor, not part of the proposed system)
     S4      baseline filter + AI module: AI report fused at hand-over and every 2 s in blind flight
@@ -413,9 +413,9 @@ def configure(method, state, obs, truth, wind, models):
     S4-hand AI at hand-over only    S4-blind AI in blind flight only    S4-rep AI report overwrites the filter states
     S4-1h   one head instead of 9 wind bands    S4-noins  AI without the integrated-accelerometer channels
     S1+w, S1+kb, S5  ORACLE: true wind / true drag coefficient and sensor biases / both."""
-    e = state[{"S1k": "aug", "S0t": "alt", "S1t": "alt"}.get(method, "ekf")].copy()
+    e = state[{"S1k": "aug", "S0k": "aug", "S0t": "alt", "S1t": "alt"}.get(method, "ekf")].copy()
     e.t = state["t_h"]                                                     # filter clock = wind time from here on
-    if method in ("S0", "S1", "S1k", "S0t", "S1t"):
+    if method in ("S0", "S1", "S1k", "S0k", "S0t", "S1t"):
         return e, None
     if method == "S2":
         e.set_theta(obs["theta"], obs["P"])
@@ -453,7 +453,7 @@ def run_case(specs, measured=None, models=None):
         return []
     wind = Wind(series)
     truth = Truth(rng, scale)
-    lead = lead_in(truth, wind, scale, with_aug=any("S1k" in sp["methods"] for sp in specs),
+    lead = lead_in(truth, wind, scale, with_aug=any("S1k" in sp["methods"] or "S0k" in sp["methods"] for sp in specs),
                    with_alt=any("S1t" in sp["methods"] or "S0t" in sp["methods"] for sp in specs))
     rows = []
     for spec in specs:
@@ -499,7 +499,7 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
             row[f"L{W}"], row[f"t{W}"], row[f"cens{W}"] = L, tb, cens
         rows.append(row)
 
-    straight = [m for m in methods if m in ("S0", "S0t", "S0a")]                  # never turn back: straight on to the boundary
+    straight = [m for m in methods if m in ("S0", "S0t", "S0a", "S0k")]                  # never turn back: straight on to the boundary
     if straight:
         st0 = straight_arm(spec["V_D"], truth, wind, copy.deepcopy(lead), state["n_steps"], state["k_rec"])
         for m in straight:
