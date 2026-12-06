@@ -162,6 +162,13 @@ Now every flight has a 30 s run-in with GNSS after the pattern: turn to the entr
 0.5 rad/s and 2 m/s² lateral), reach the entry speed (1.5 m/s²), then cross the boundary flying straight. S0 flies
 straight on the entry heading all the time and never turns. Blind distance is counted from the boundary.
 
+## 5d. Lead-in (2026-12-06)
+
+Every test flight now starts with 5000 m of straight flight with GNSS towards the boundary (the normal mission), so
+the baseline filter has settled before the comparison starts. It depends on the wind case, so it cannot be shared
+between wind cases; inside one flight it is simulated once and every method branches from its end state.
+AI training flights keep a 20 s lead-in, because the AI log only starts at the pattern.
+
 ## 6. Cost on GitHub
 
 - Private repository: the free plan has 2,000 minutes per month. The small grid costs about 800–1,800 minutes, nearly the whole quota; the final grid costs about 24,000 minutes, which is not enough.
