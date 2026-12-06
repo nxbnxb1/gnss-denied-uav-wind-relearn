@@ -23,7 +23,19 @@ Phương pháp: S0 không quay ra; S1 bay hình + bộ lọc nền; S2 thêm b�
 
 ## 2. Lưới nhỏ (thử nghiệm, 1–2 giờ, 20 việc song song)
 
-Mục đích: (a) kiểm tra cả dây chuyền chạy đúng, (b) đo thời gian tính thật, (c) xem yếu tố nào đáng giữ cho lưới cuối. Chưa có AI (S4), vì AI cần một đợt sinh dữ liệu huấn luyện riêng.
+Mục đích: chạy ĐÚNG cả dây chuyền thật (kể cả AI) ở quy mô nhỏ, để biết cái nào có lợi và nên cải tiến chỗ nào.
+Một lần chạy gồm 3 chặng nối nhau.
+
+### Chặng 1: huấn luyện nhanh AI (khoảng 15–20 phút)
+
+- Kiến trúc GIỮ NGUYÊN (thân chung + 9 nhánh, 33 117 tham số). Chỉ giảm dữ liệu và số vòng.
+- Dữ liệu: 3 000 chuyến chỉ có pha bay hình, gió Dryden, gió nền rải đều 0–10 m/s (2 700 huấn luyện + 300 kiểm tra). 20 việc, khoảng 5–10 phút.
+- Huấn luyện trên 1 máy, 30 vòng, dừng sớm theo tập kiểm tra. Huấn luyện luôn 2 mạng đối chứng trên cùng dữ liệu: mạng 1 nhánh, và mạng không đọc chuỗi (chỉ nhận 14 số tóm tắt).
+- Ghi đường cong học ở 750, 1 500, 3 000 chuyến. Nếu ở 3 000 đường cong còn đi xuống rõ thì kết luận "AI không có lợi" bị coi là CHƯA ĐỦ CĂN CỨ (mạng còn thiếu dữ liệu), không phải là kết luận.
+
+### Chặng 2: thử trên dây chuyền thật
+
+**Phần A, sàng lọc yếu tố** (mọi phương pháp, kể cả AI):
 
 | Yếu tố | Mức | Số mức |
 |---|---|---|
@@ -31,34 +43,59 @@ Mục đích: (a) kiểm tra cả dây chuyền chạy đúng, (b) đo thời gi
 | Thời lượng bay hình | 60, 120 s | 2 |
 | Tốc độ bay mù | 5, 8, 11 m/s | 3 |
 | Sai số cảm biến | ×1 | 1 |
-| Phương pháp (rẽ nhánh, không tốn thêm pha bay hình) | S0, S1, S2, S3, S5 | 5 |
+| Phương pháp (rẽ nhánh từ cùng một pha bay hình) | S0, S1, S2, S3, S4, S5 | 6 |
 | Gió thật | 3 bộ × 3 ngày chỉnh × 5 giờ bắt đầu ngẫu nhiên | 45 |
-| Gió Dryden | gió nền 2, 5, 8 m/s × 9 hạt giống | 27 |
+| Gió Dryden (hạt giống khác với lúc huấn luyện) | gió nền 2, 5, 8 m/s × 9 hạt giống | 27 |
 
-Số chuyến: 3 × 2 × 3 × (45 + 27) = **1 296 chuyến**, mỗi chuyến rẽ 5 nhánh.
+3 × 2 × 3 × 72 = **1 296 chuyến**, mỗi chuyến rẽ 6 nhánh.
 
-Thời gian (ước lượng): mỗi chuyến khoảng 870 giây bay mô phỏng (bay hình + 5 đoạn bay mù, mỗi đoạn tối đa 150 s), cỡ 70 giây máy khi có bộ lọc. Tổng khoảng 25 giờ máy; 20 việc × 2 nhân → **khoảng 40 phút**, để dư gấp đôi thì trong 1,5 giờ.
+**Phần B, tách từng thành phần** (chỉ ở hình quét tốc độ, 120 s, bay mù 5 và 8 m/s, cùng 72 đoạn gió → 144 chuyến, mỗi chuyến rẽ 11 nhánh):
 
-Trình tự:
-- Bước 0 (5 phút, 1 việc): chạy 20 chuyến, đo thời gian thật, chạy các phép thử 7–9. Hỏng thì dừng.
-- Bước 1: 20 việc song song, mỗi việc ghi một file kết quả.
-- Bước 2 (1 việc): gộp, lập bảng, đăng lên trang tóm tắt của lần chạy. Không lưu gì trên máy cá nhân.
+| Nhóm | Biến thể | Cho biết | Cần huấn luyện lại? |
+|---|---|---|---|
+| AI: đầu ra | đủ; tắt độ dịch Δ; tắt hệ số nới s; q cố định 0,05 | đầu ra nào của AI thật sự có ích | không (ép đầu ra về 0 lúc chạy) |
+| AI: kiến trúc | 9 nhánh so với 1 nhánh | chia nhánh theo dải gió có lợi không | có (đã làm ở chặng 1) |
+| AI: đầu vào | có chuỗi so với chỉ 14 số tóm tắt | phần đọc chuỗi (tích chập) có cần không | có (đã làm ở chặng 1) |
+| AI: lúc bay mù | có đổi nhánh so với giữ nguyên nhánh | đổi nhánh khi bay mù có lợi không | không |
+| Trần từng phần | biết đúng chỉ gió; biết đúng chỉ hệ số cản; biết đúng chỉ độ lệch | sai số của đại lượng nào đang giới hạn quãng đường → biết nên cải tiến khối nào | không |
+
+### Chặng 3: gộp và báo cáo (1 việc, vài phút)
+
+Bảng theo cặp cho từng so sánh, đăng lên trang tóm tắt của lần chạy. Không lưu gì trên máy cá nhân.
+
+### Kiểm soát để chạy ngắn mà vẫn kết luận được
+
+| Biện pháp | Tác dụng |
+|---|---|
+| So sánh theo cặp trên cùng gió và cùng nhiễu | loại gần hết dao động do gió khác nhau; cần ít chuyến hơn nhiều so với so hai nhóm độc lập |
+| Rẽ nhánh từ chung một pha bay hình | 6–11 phương pháp chỉ tốn 1 lần bay hình |
+| Hai tầng thước đo | tầng rẻ: sai số gió / hệ số cản / độ lệch ngay lúc bàn giao (không cần bay mù), tính cho mọi biến thể; tầng đắt: quãng đường bay mù thật |
+| Bước 0 (5 phút, 1 việc, 20 chuyến) | đo thời gian thật và chạy các phép thử 7–9 trước khi mở 20 việc; hỏng thì dừng |
+| Ngân sách thời gian cứng: 75 phút mỗi việc | mỗi việc xử lý chuyến theo thứ tự đã xáo trộn; hết giờ thì dừng và nộp phần đã xong. Vì thứ tự ngẫu nhiên và cân bằng, kết quả dở dang vẫn không lệch |
+| Bay mù tối đa 150 s; dừng ngay khi lệch quá 100 m | không tính tiếp chuyến đã có kết quả |
+| Ba mức kết luận cho mỗi so sánh | "có lợi" (khoảng tin cậy 90 % của hiệu theo cặp nằm trên 0), "không đáng kể" (nằm trọn trong ±5 %), "chưa rõ" (còn lại → mang sang lưới cuối) |
+
+Thời gian (ước lượng, bước 0 sẽ đo lại): phần A khoảng 31 giờ máy, phần B khoảng 5 giờ máy; 20 việc × 2 nhân → khoảng 55 phút; cộng chặng 1 khoảng 20 phút. Tổng **khoảng 1 giờ 15 phút**, giới hạn cứng 2 giờ.
+
+Độ nhạy dự kiến (giả định, sẽ kiểm bằng số liệu): với 72 đoạn gió theo cặp, nếu độ lệch chuẩn của hiệu theo cặp cỡ 30 % thì phát hiện được chênh lệch khoảng 7–10 %.
 
 Câu hỏi lưới nhỏ phải trả lời, và quyết định kèm theo:
 
-| Câu hỏi | Quyết định cho lưới cuối |
+| Câu hỏi | Quyết định |
 |---|---|
 | S1 có hơn S0 không? | Nếu không: dừng, xem lại ý tưởng trước khi chạy lưới cuối |
 | S2 hơn S1 bao nhiêu? S5 hơn S2 bao nhiêu? | Khoảng S2→S5 là phần AI có thể giành; nếu dưới 10 % thì AI khó có ích |
-| Hình quét có hơn hình tròn không? | Giữ cả hai nếu chênh dưới 10 % |
-| 60 s và 120 s chênh bao nhiêu? | Quyết định có cần mức 300 s không |
-| Tốc độ bay mù nào tốt, có phụ thuộc gió không? | Bỏ mức tốc độ luôn thua |
-| Dryden và gió thật có cho cùng thứ hạng không? | Nếu khác: ghi nhận, đây là rủi ro cho AI |
+| S4 có hơn S3 không? | Nếu "có lợi": giữ AI, huấn luyện đủ. Nếu "chưa rõ": xem đường cong học. Nếu "không đáng kể" và đường cong đã phẳng: AI không cần |
+| Trần từng phần: đại lượng nào quan trọng nhất? | Dồn công cải tiến vào khối ước lượng đại lượng đó |
+| Tắt đầu ra nào thì AI kém đi? | Giữ đầu ra đó; đầu ra không có tác dụng thì bỏ cho nhẹ |
+| 9 nhánh có hơn 1 nhánh không? Đổi nhánh khi bay mù có lợi không? | Giữ hoặc bỏ phần đó |
+| Hình quét có hơn hình tròn không? 60 s và 120 s chênh bao nhiêu? Tốc độ nào tốt? | Cắt bớt mức cho lưới cuối |
+| Dryden và gió thật có cho cùng thứ hạng không? | Nếu khác: đây là rủi ro cho AI, ghi nhận |
 
-## 3. Đợt huấn luyện AI (giữa hai lưới)
+## 3. Đợt huấn luyện AI đầy đủ (giữa hai lưới, chỉ khi lưới nhỏ không loại AI)
 
 - Sinh 22 000 chuyến chỉ có pha bay hình, gió Dryden, gió nền rải đều 0–10 m/s (20 000 huấn luyện + 2 000 kiểm tra). Khoảng 30–60 giờ máy → 20 việc, 1–1,5 giờ.
-- Huấn luyện trên 1 máy (mạng 33 nghìn tham số, CPU là đủ). Đường cong học với 2 000, 5 000, 10 000, 20 000 chuyến.
+- Huấn luyện trên 1 máy. Đường cong học với 2 000, 5 000, 10 000, 20 000 chuyến.
 - Chọn mọi siêu tham số trên 3 ngày chỉnh; không đụng 7 ngày báo cáo.
 
 ## 4. Lưới cuối
@@ -98,8 +135,9 @@ Tổng lưới cuối khoảng 19 600 chuyến, cỡ 400 giờ máy, 3 đợt.
 2. Bộ lọc nền (EKF) và phép đo lực cản.
 3. Bộ quan sát (Khối 1), bàn giao (Khối 3), pha bay mù (Khối 4), S3 và S5.
 4. Đọc gió thật từ cache và sinh gió Dryden.
-5. Chương trình chạy một chuyến theo dòng tham số; chương trình gộp; workflow 20 việc.
-6. Thống kê gió của 3 bộ (đang chạy lại trên GitHub).
+5. Mô-đun AI (Khối 2): mạng, sinh dữ liệu, huấn luyện, các biến thể tắt từng phần.
+6. Chương trình chạy một chuyến theo dòng tham số; chương trình gộp; workflow 20 việc.
+7. Thống kê gió của 3 bộ (đang chạy lại trên GitHub).
 
 ## 6. Chi phí trên GitHub
 
