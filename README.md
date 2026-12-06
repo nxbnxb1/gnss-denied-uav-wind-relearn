@@ -27,6 +27,7 @@ A simulation study for a quadrotor. This is an **extension** placed on top of a 
 | [docs/CONFIG_CHECK.md](docs/CONFIG_CHECK.md) | Results of the UAV configuration check and open points |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture of the observer and the AI module: inputs, outputs, formulas of each block |
 | [docs/GRID_PLAN.md](docs/GRID_PLAN.md) | Plan for the small (trial) grid and the final grid, causal principles |
+| [docs/results/](docs/results/) | Reports of grid runs, with a reading of each result |
 | [docs/SIM.md](docs/SIM.md) | Flight simulation: dynamics, controller, test-flight results |
 | [sim/](sim/) | Simulator: vehicle and controller (`quad.py`), wind (`wind.py`), sensors and navigation filter (`nav.py`), observer (`observer.py`), AI module (`ai.py`), one full flight (`flight.py`) |
 | [scripts/run_grid.py](scripts/run_grid.py), [scripts/merge_grid.py](scripts/merge_grid.py) | Run one shard of an experiment grid; merge shards into a report with paired statistics |
@@ -46,7 +47,7 @@ A simulation study for a quadrotor. This is an **extension** placed on top of a 
 
 ## Status
 
-The full pipeline exists in simulation: vehicle, controller, sensors, navigation filter, observer, AI module, blind flight, and the trial grid workflow. Results so far come only from the trial grid and are preliminary; the reports are attached to the `grid-small` workflow runs. No claim in this repository has been verified outside simulation.
+The full pipeline exists in simulation: vehicle, controller, sensors, navigation filter, observer, AI module, blind flight, and the trial grid workflow. Results so far come only from the trial grid and are preliminary: in that run the pattern flight gave no measurable gain over the baseline filter (see [docs/results/small_grid_2026-12-06.md](docs/results/small_grid_2026-12-06.md)). No claim in this repository has been verified outside simulation.
 
 ## Run
 
