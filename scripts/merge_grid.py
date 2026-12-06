@@ -14,15 +14,17 @@ from collections import defaultdict
 
 import numpy as np
 
-COMPARE = [("S1", "S0", "pattern flight vs none (baseline filter)"), ("S2", "S1", "observer (Block 1) vs baseline filter"),
-           ("S3", "S2", "classical inflation vs plain observer"), ("S4", "S2", "AI vs plain observer"),
-           ("S4", "S3", "AI vs classical inflation"), ("S4", "S1", "full method vs baseline filter after pattern"),
-           ("S5", "S4", "oracle vs full method (head-room left)")]
-ABL = [("S4-noD", "S4", "AI without shift"), ("S4-noS", "S4", "AI without inflation"), ("S4-noQ", "S4", "AI with default q, no re-selection"),
-       ("S4-noSw", "S4", "AI without branch re-selection in blind flight"), ("S4-1h", "S4", "single head instead of 9 wind bands"),
-       ("S4-noseq", "S4", "no sequence input (14 summary numbers only)"), ("S1k", "S1", "baseline filter with k as online states"),
-       ("S2kb", "S2", "hand over k and b only, keep the filter's wind"),
-       ("S2+w", "S2", "ORACLE true wind"), ("S2+k", "S2", "ORACLE true drag coefficient"), ("S2+b", "S2", "ORACLE true bias")]
+COMPARE = [("S1", "S0", "pattern flight vs none (baseline filter)"),
+           ("S4", "S1", "baseline filter + AI vs baseline filter"),
+           ("S4", "S2", "AI vs classical batch observer"), ("S2", "S1", "classical batch observer vs baseline filter"),
+           ("S5", "S4", "oracle vs AI (head-room left)")]
+ABL = [("S4-hand", "S1", "AI at hand-over only vs baseline"), ("S4-blind", "S1", "AI in blind flight only vs baseline"),
+       ("S4-hand", "S4", "AI switched off in blind flight"), ("S4-blind", "S4", "AI not used at hand-over"),
+       ("S4-rep", "S4", "AI report overwrites the filter instead of being fused"),
+       ("S4-1h", "S4", "single head instead of 9 wind bands"),
+       ("S4-noins", "S4", "AI without the integrated-accelerometer channels"),
+       ("S1k", "S1", "baseline filter with k as online states"),
+       ("S1+w", "S1", "ORACLE true wind"), ("S1+kb", "S1", "ORACLE true drag coefficient and biases")]
 
 
 def load(folder):
@@ -119,7 +121,7 @@ if __name__ == "__main__":
     for fl in by_flight.values():
         if "S5" in fl:
             for m, r in fl.items():
-                if m != "S5" and not m.startswith("S2+"):
+                if m != "S5" and "+" not in m:
                     tot += 1
                     worse += float(r["L100"]) > float(fl["S5"]["L100"]) * 1.02 and fl["S5"]["cens100"] == "0"
     P(f"- Oracle: a realistic method beat the full oracle S5 by more than 2 % in {worse} of {tot} cases "
@@ -130,7 +132,7 @@ if __name__ == "__main__":
     for key, name in (("L100", "W = 100 m"), ("L200", "W = 200 m")):
         P(f"## 2. Blind distance, {name}\n")
         P("| Method | Median [m] | 25 % | 75 % | Flights | Median wind error at hand-over [m/s] | k error | bias error [m/s²] |\n|---|---|---|---|---|---|---|---|")
-        for m in ["S0", "S1", "S2", "S3", "S4", "S5"]:
+        for m in ["S0", "S1", "S2", "S4", "S5"]:
             v = np.array([float(r[key]) for r in rows if r["method"] == m])
             if len(v):
                 e = [np.median([float(r[k]) for r in rows if r["method"] == m]) for k in ("err_w", "err_k", "err_b")]
@@ -146,12 +148,12 @@ if __name__ == "__main__":
     for fac in ("pattern", "T_C", "V_D", "wind_set"):
         levels = sorted({r[fac] for r in rows})
         P(f"| Method | " + " | ".join(f"{fac}={l}" for l in levels) + " |\n|" + "---|" * (len(levels) + 1))
-        for m in ["S0", "S1", "S2", "S3", "S4", "S5"]:
+        for m in ["S0", "S1", "S2", "S4", "S5"]:
             P(f"| {m} | " + " | ".join(f"{np.median([float(r['L100']) for r in rows if r['method'] == m and r[fac] == l] or [np.nan]):.0f}" for l in levels) + " |")
         P("")
     P("Wind speed class (mean wind during the pattern):\n")
     P("| Method | < 3 m/s | 3–6 m/s | ≥ 6 m/s |\n|---|---|---|---|")
-    for m in ["S0", "S1", "S2", "S3", "S4", "S5"]:
+    for m in ["S0", "S1", "S2", "S4", "S5"]:
         cells = []
         for lo, hi in ((0, 3), (3, 6), (6, 99)):
             v = [float(r["L100"]) for r in rows if r["method"] == m and lo <= float(r["wind_speed"]) < hi]
@@ -166,10 +168,18 @@ if __name__ == "__main__":
     if a.train:
         t = json.load(open(a.train))
         P(f"\n## 5. AI training (Dryden only)\n\nTraining flights {t['n_train']}, validation flights {t['n_val']}. "
-          f"Validation loss of Block 1 alone (network output zero): {t['val_nll_block1_only']:.2f}.\n")
-        P("| Network | Parameters | Validation loss |\n|---|---|---|")
+          f"Validation loss of an untrained network: {t['val_nll_untrained']:.2f}.\n")
+        P("| Network | Parameters | Validation loss | k error | bias error [m/s²] | prediction-bias error [m/s²] | error / stated sigma (1 = honest) |\n|---|---|---|---|---|---|---|")
         for k, v in t["models"].items():
-            P(f"| {k} | {v['params']} | {v['val_nll']:.2f} |")
+            e = v["errors"]
+            P(f"| {k} | {v['params']} | {v['val_nll']:.2f} | {100 * e['k_rel_rmse']:.0f} % | {e['bm_rmse']:.3f} | {e['bp_rmse']:.3f} | {e['sigma_ratio_wind']:.2f} |")
+        P("\nWind error of the AI report on validation flights [m/s RMS] by time since the start of blind flight "
+          "(in brackets: error of always answering zero wind):\n")
+        cuts = list(t["models"]["full"]["errors"]["wind_rmse_by_blind_time"])
+        P("| Network | " + " | ".join(f"{c} s" for c in cuts) + " |\n|" + "---|" * (len(cuts) + 1))
+        for k, v in t["models"].items():
+            e = v["errors"]
+            P(f"| {k} | " + " | ".join(f"{e['wind_rmse_by_blind_time'][c]:.2f} ({e['wind_rmse_if_zero'][c]:.1f})" for c in cuts) + " |")
         P("\nLearning curve of the full network (validation loss by number of training flights): "
           + ", ".join(f"{k}: {v:.2f}" for k, v in t["curve"].items()) + ".")
     if errs:

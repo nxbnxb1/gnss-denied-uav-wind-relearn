@@ -1,81 +1,81 @@
-"""Block 2: the small AI module. Shared 1-D convolutional trunk + one small head per wind band.
+"""The AI extension: a small network that reads RAW sensor data and acts as a virtual sensor for the filter.
 
-It runs once, at the end of the pattern phase. Input: what Block 1 could not explain (residual sequence) plus a
-summary of the Block 1 solution. Output (13 numbers): a bounded shift of the Block 1 solution, an inflation of its
-uncertainty, and the wind change rate q. A network that outputs zeros reproduces Block 1 exactly.
-torch is imported only inside the functions that need it.
+Input: the 5 Hz sensor log since the start of the pattern (GNSS velocity while available, accelerometer, attitude,
+and the plain time-integral of the accelerometer). It does not see any output of the navigation filter or of the
+batch observer. Output: wind, drag coefficient, accelerometer bias, prediction bias and how sure it is of each.
+The filter fuses these numbers like any other measurement, weighted by the stated uncertainty.
+
+Structure: shared 1-D convolutional trunk, a coarse wind estimate that selects the wind band, and one small head
+per wind band (two neighbouring bands are blended). torch is imported only inside the functions that need it.
 """
 import numpy as np
 
-from .nav import K_NOM, Q_WIND
+from .nav import K_NOM
 
+FS = 5.0                                            # Hz, rate of the sensor log
+N_CH = 11                                           # channels of the sensor log
 N_BANDS = 9
 CENTRES = np.arange(1.0, 10.0)                      # band j covers [c_j - 1, c_j + 1] m/s
-SCALE = np.array([1.0, 1.0, K_NOM[0], K_NOM[1], 0.1, 0.1])     # units used to normalise theta errors
-TAUS = np.array([0.0, 15.0, 30.0, 60.0, 120.0])     # lead times of the wind labels [s]
-S_LO, S_HI = np.log(0.5), np.log(8.0)
-C_S = np.log(0.25 / 0.75)                           # raw 0 -> s = 0 (no inflation)
-C_Q = np.log(np.exp(Q_WIND - 0.01) - 1.0)           # raw 0 -> q = default wind process noise
-N_PARAMS_FULL = 33117
+N_LAST = 16                                         # trunk steps (about 26 s) pooled as "recent" features
+N_OUT = 8                                           # theta = [w_N, w_E, k_x, k_y, bm_x, bm_y, bp_x, bp_y]
+MEAN0 = np.array([0, 0, K_NOM[0], K_NOM[1], 0, 0, 0, 0])                           # output of an untrained net
+SCALE = np.array([5.0, 5.0, 0.15 * K_NOM[0], 0.15 * K_NOM[1], 0.1, 0.1, 0.15, 0.15])  # units of the outputs
+LS_LO, LS_HI = -4.0, 1.5                            # limits of log sigma (in SCALE units)
+CUTS = (0.0, 10.0, 20.0, 40.0, 60.0, 90.0, 120.0, 150.0)   # blind times [s] at which training labels are taken
+T_BLIND_REF, T_PAT_REF = 150.0, 120.0
+N_FEAT = 32 * 3 + 2
+
+
+def row(a_xy, R, vg, v_ins):
+    """One 5 Hz line of the sensor log. a_xy: mean body x/y specific force; R: estimated attitude;
+    vg: GNSS velocity NE or None (no GNSS); v_ins: time-integral of the rotated accelerometer signal (NE)."""
+    n = np.hypot(R[0, 0], R[1, 0])
+    g = (0.0, 0.0, 0.0) if vg is None else (vg[0] / 10.0, vg[1] / 10.0, 1.0)
+    return (a_xy[0] / 5.0, a_xy[1] / 5.0, R[1, 0] / n, R[0, 0] / n, R[2, 0], R[2, 1], *g, v_ins[0] / 10.0, v_ins[1] / 10.0)
 
 
 def gate(W):
-    """Blend weights of the wind bands for an estimated wind speed W (two neighbouring bands are active)."""
+    """Blend weights of the wind bands for a wind speed W (two neighbouring bands are active)."""
     a = np.maximum(0.0, 1.0 - np.abs(np.clip(W, 1.0, 9.0) - CENTRES))
     return a / a.sum()
 
 
-def features(obs, psi, T):
-    """obs: output of observer.solve; psi: (n,) heading. Returns seq (n,6) float32 and side (14,) float32."""
-    seq = np.concatenate([obs["resid"] / 0.3, obs["u"] / 10.0, np.sin(psi)[:, None], np.cos(psi)[:, None]], axis=1)
-    th, sig = obs["theta"], np.sqrt(np.diag(obs["P"]))
-    side = np.concatenate([th[:2] / 10.0, th[2:4] / K_NOM - 1.0, th[4:6] / 0.2,
-                           np.log(sig / SCALE), [T / 300.0, np.sqrt(np.mean(obs["resid"] ** 2)) / 0.3]])
-    return seq.astype(np.float32), side.astype(np.float32)
-
-
-def make_net(n_heads=N_BANDS, use_seq=True):
+def make_net(n_heads=N_BANDS, use_ins=True):
     import torch
     from torch import nn
 
     class Net(nn.Module):
         def __init__(self):
             super().__init__()
-            self.use_seq = use_seq
-            self.c1, self.c2, self.c3 = nn.Conv1d(6, 16, 7, 2), nn.Conv1d(16, 24, 5, 2), nn.Conv1d(24, 32, 5, 2)
-            self.f1 = nn.ModuleList([nn.Linear(78, 32) for _ in range(n_heads)])
-            self.f2 = nn.ModuleList([nn.Linear(32, 13) for _ in range(n_heads)])
-            for l in self.f2:                                   # start as "no AI": zero output
+            self.n_heads, self.use_ins = n_heads, use_ins
+            self.c1, self.c2, self.c3 = nn.Conv1d(N_CH, 16, 7, 2), nn.Conv1d(16, 24, 5, 2), nn.Conv1d(24, 32, 5, 2)
+            self.coarse = nn.Linear(N_FEAT, 2)
+            self.f1 = nn.ModuleList([nn.Linear(N_FEAT, 32) for _ in range(n_heads)])
+            self.f2 = nn.ModuleList([nn.Linear(32, 2 * N_OUT) for _ in range(n_heads)])
+            for l in self.f2:                                   # start as "knows nothing": prior mean, wide sigma
                 nn.init.zeros_(l.weight); nn.init.zeros_(l.bias)
 
         def forward(self, seq, side):
-            """seq (B, n, 6), side (B, 14) -> raw head outputs (B, n_heads, 13)."""
+            """seq (B, n, N_CH), side (B, 2) -> blended output (B, 16) and coarse wind (B, 2), both in SCALE units."""
+            if not self.use_ins:
+                seq = torch.cat([seq[:, :, :9], seq[:, :, 9:] * 0.0], 2)
             z = torch.relu(self.c3(torch.relu(self.c2(torch.relu(self.c1(seq.transpose(1, 2)))))))
-            pooled = torch.cat([z.mean(2), z.amax(2)], 1)
-            if not self.use_seq:
-                pooled = pooled * 0.0
-            x = torch.cat([pooled, side], 1)
-            return torch.stack([f2(torch.relu(f1(x))) for f1, f2 in zip(self.f1, self.f2)], 1)
+            x = torch.cat([z.mean(2), z.amax(2), z[:, :, -N_LAST:].mean(2), side], 1)
+            coarse = self.coarse(x)
+            raw = torch.stack([f2(torch.relu(f1(x))) for f1, f2 in zip(self.f1, self.f2)], 1)
+            if self.n_heads == 1:
+                return raw[:, 0], coarse
+            W = torch.clamp(SCALE[0] * torch.linalg.norm(coarse.detach(), dim=1), 1.0, 9.0)   # band chosen by its own estimate
+            a = torch.clamp(1.0 - (W[:, None] - torch.as_tensor(CENTRES, dtype=torch.float32)[None, :]).abs(), min=0.0)
+            return ((a / a.sum(1, keepdim=True))[:, :, None] * raw).sum(1), coarse
 
     return Net()
 
 
-def decode(raw):
-    """raw (..., 13) torch tensor -> (delta in [-1, 1] (6), s = log inflation (6), q (1))."""
+def split(out):
+    """Network output (..., 16) -> mean and log sigma, both in SCALE units."""
     import torch
-    delta = torch.tanh(raw[..., :6])
-    s = S_LO + (S_HI - S_LO) * torch.sigmoid(raw[..., 6:12] + C_S)
-    q = torch.clamp(0.01 + torch.nn.functional.softplus(raw[..., 12] + C_Q), max=0.5)
-    return delta, s, q
-
-
-def blend_weights(W, n_heads):
-    import torch
-    if n_heads == 1:
-        return torch.ones(len(W), 1)
-    Wc = torch.clamp(torch.as_tensor(W, dtype=torch.float32), 1.0, 9.0)
-    a = torch.clamp(1.0 - (Wc[:, None] - torch.as_tensor(CENTRES, dtype=torch.float32)[None, :]).abs(), min=0.0)
-    return a / a.sum(1, keepdim=True)
+    return out[..., :N_OUT], torch.clamp(out[..., N_OUT:], LS_LO, LS_HI)
 
 
 class Module:
@@ -85,27 +85,16 @@ class Module:
         import torch
         torch.set_num_threads(1)
         ck = torch.load(path, map_location="cpu", weights_only=True)
-        self.n_heads, self.use_seq = int(ck["n_heads"]), bool(ck["use_seq"])
-        self.net = make_net(self.n_heads, self.use_seq)
+        self.net = make_net(int(ck["n_heads"]), bool(ck["use_ins"]))
         self.net.load_state_dict(ck["state"])
         self.net.eval()
 
-    def run(self, obs, psi, T):
-        """Returns per-head arrays: delta (H,6), s (H,6), q (H,)."""
+    def run(self, log, t_blind, T_pat):
+        """log: (n, N_CH) sensor log. Returns theta (8) and sigma (8) in physical units, and the coarse wind speed."""
         import torch
-        seq, side = features(obs, psi, T)
+        side = torch.tensor([[t_blind / T_BLIND_REF, T_pat / T_PAT_REF]], dtype=torch.float32)
         with torch.no_grad():
-            d, s, q = decode(self.net(torch.from_numpy(seq)[None], torch.from_numpy(side)[None])[0])
-        return d.numpy().astype(float), s.numpy().astype(float), q.numpy().astype(float)
-
-    def weights(self, W):
-        return np.ones(1) if self.n_heads == 1 else gate(W)
-
-
-def apply(obs, delta, s, use_delta=True, use_s=True):
-    """Blended delta (6), s (6) -> corrected theta and covariance (Block 2 output handed to Block 3)."""
-    th, P = obs["theta"], obs["P"]
-    sig = np.sqrt(np.diag(P))
-    theta = th + (2.0 * sig * delta if use_delta else 0.0)
-    D = np.diag(np.exp(s)) if use_s else np.eye(6)
-    return theta, D @ P @ D
+            out, coarse = self.net(torch.from_numpy(log)[None], side)
+            m, ls = split(out[0])
+        m, ls = m.numpy().astype(float), ls.numpy().astype(float)
+        return MEAN0 + SCALE * m, SCALE * np.exp(ls), float(SCALE[0] * np.linalg.norm(coarse[0].numpy()))

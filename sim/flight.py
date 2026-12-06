@@ -4,7 +4,8 @@ Causal controls built in here:
   - every method of a flight branches from the SAME state at hand-over (deep copies), so the blind legs see the
     same wind, the same true vehicle and the same sensor-noise stream; only the estimator differs;
   - the wind series is aligned so that hand-over happens at the same wind time for every pattern duration;
-  - nothing after hand-over is visible to the observer or the AI module (oracle methods are marked as such).
+  - the AI module sees only the raw sensor log (never the true wind, never a filter or observer output), and only
+    samples up to the current time (oracle methods are marked as such).
 """
 import copy
 
@@ -12,7 +13,7 @@ import numpy as np
 
 from . import ai as ai_mod
 from . import observer, quad
-from .nav import EKF, IBM, IK, IP, IV, IW, K_NOM, Q_WIND, Sensors
+from .nav import EKF, IBM, IBP, IK, IP, IV, IW, K_NOM, THETA8, Sensors
 from .wind import Wind, dryden
 
 DT = 0.01                    # s, truth and control step
@@ -24,6 +25,27 @@ T_TAIL = 130.0               # s, wind kept after the blind leg start for labels
 HALF_W = (50.0, 100.0)       # m, half corridor widths (W = 100 m and 200 m)
 A_TURN = 2.0                 # m/s^2, centripetal acceleration in turns
 V_LO, V_HI, SWEEP_PERIOD = 2.0, 14.0, 40.0
+AI_PERIOD = 2.0              # s, the AI module reports once per 2 s in blind flight
+AI_CORR = 10.0               # successive AI reports share most of their data: variance x (20 s / 2 s) when fused
+K_SIGMA = 0.15 / np.sqrt(3)  # relative 1-sigma of the drag coefficient (uniform +-15 %), used when the AI reports k
+
+
+class Recorder:
+    """Raw 5 Hz sensor log from the start of the pattern: the only input of the AI module."""
+
+    def __init__(self, vg):
+        self.rows, self.v_ins, self.a, self.n = [], np.array(vg, float), np.zeros(2), 0
+
+    def imu(self, a_m, R_est, dt):
+        self.v_ins += (R_est @ a_m)[:2] * dt                               # plain integration, no bias correction
+        self.a += a_m[:2]; self.n += 1
+
+    def close(self, R_mid, vg=None):
+        self.rows.append(ai_mod.row(self.a / self.n, R_mid, vg, self.v_ins))
+        self.a[:] = 0; self.n = 0
+
+    def array(self):
+        return np.array(self.rows, np.float32)
 
 
 def gnss_reference(pattern, T_C, V_D, psi0):
@@ -83,6 +105,7 @@ def gnss_phase(pattern, T_C, V_D, truth, wind, scale, with_aug=False):
     vg_prev, R_mid = vg, sensors.attitude(q.R)
     S_v, S_R, S_a, S_psi = [], [], [], []
     n_sat = 0
+    rec, bp_sum, bp_n = None, np.zeros(2), 0
     for k in range(len(v_ref)):
         t = k * DT
         v_sp[:2], a_sp[:2] = v_ref[k], a_ref[k]
@@ -90,10 +113,16 @@ def gnss_phase(pattern, T_C, V_D, truth, wind, scale, with_aug=False):
         n_sat += sat
         acc += q.step(f_cmd, wind(off + t), DT)
         if k % 2 == 1:                                                     # 50 Hz IMU sample
-            a_m = sensors.accel(acc / 2); acc[:] = 0
+            sf = acc / 2
+            a_m = sensors.accel(sf); acc[:] = 0
             R_est = sensors.attitude(q.R)
             for f in filters:
                 f.predict(a_m, R_est, 2 * DT)
+            if rec is not None:
+                rec.imu(a_m, R_est, 2 * DT)
+                c_, s_ = R_est[0, 0], R_est[1, 0]                          # realised prediction bias (label only)
+                e = (R_est @ a_m - q.R @ sf)[:2]
+                bp_sum += np.array([c_ * e[0] + s_ * e[1], -s_ * e[0] + c_ * e[1]]) / np.hypot(c_, s_); bp_n += 1
             a_win += a_m[:2]; n_win += 1
             if k % 10 == 9:                                                # 10 Hz drag fusion
                 for f in filters:
@@ -107,15 +136,20 @@ def gnss_phase(pattern, T_C, V_D, truth, wind, scale, with_aug=False):
                 if t >= T_CRUISE:
                     S_v.append((vg + vg_prev) / 2); S_R.append(R_mid); S_a.append(a_win / n_win)
                     S_psi.append(np.arctan2(R_mid[1, 0], R_mid[0, 0]))
+                    rec.close(R_mid, vg)
+                elif k == len(v_ref) - int(round(T_C / DT)) - 1:
+                    rec = Recorder(vg)                                     # the log starts with the pattern
                 vg_prev = vg; a_win[:] = 0; n_win = 0
     return {"q": q, "c": c, "ekf": ekf, "aug": aug, "sensors": sensors, "t_h": T_ALIGN,
             "obs_in": (np.array(S_v), np.array(S_R), np.array(S_a)), "psi": np.array(S_psi),
-            "sat_frac": n_sat / len(v_ref)}
+            "sat_frac": n_sat / len(v_ref), "rec": rec, "bp_true": bp_sum / max(bp_n, 1), "T_pat": T_C}
 
 
-def blind_leg(state, ekf, wind, V_D, psi_d, q_sched=None):
+def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND, stop=True):
     """Fly straight without GNSS, steering on the filter's own position. Returns distances and times at which the
-    true position error first exceeds each half corridor width (censored at T_BLIND)."""
+    true position error first exceeds each half corridor width (censored at T_BLIND).
+    model: AI module that keeps reporting the wind from the sensor log; rec: Recorder to continue (a copy is made
+    by the caller when it must not be shared)."""
     q, c, sensors = copy.deepcopy(state["q"]), copy.deepcopy(state["c"]), copy.deepcopy(state["sensors"])
     c.hold_xy = True
     d = np.array([np.cos(psi_d), np.sin(psi_d)])
@@ -124,7 +158,10 @@ def blind_leg(state, ekf, wind, V_D, psi_d, q_sched=None):
     acc = np.zeros(3)
     out = {}
     t_h = state["t_h"]
-    n = int(round(T_BLIND / DT))
+    n = int(round(t_max / DT))
+    if model is not None:
+        rec = copy.deepcopy(state["rec"])
+    R_mid = None
     for k in range(n):
         tb = k * DT
         p_sp[:2] = p0_est + V_D * tb * d
@@ -134,6 +171,15 @@ def blind_leg(state, ekf, wind, V_D, psi_d, q_sched=None):
             a_m = sensors.accel(acc / 2); acc[:] = 0
             R_est = sensors.attitude(q.R)
             ekf.predict(a_m, R_est, 2 * DT)
+            if rec is not None:
+                rec.imu(a_m, R_est, 2 * DT)
+                if k % 20 == 9:
+                    R_mid = R_est
+                if k % 20 == 19:
+                    rec.close(R_mid)
+                    if model is not None and (k + 1) % int(round(AI_PERIOD / DT)) == 0:
+                        th, sig, _ = model.run(rec.array(), tb + DT, state["T_pat"])
+                        ekf.fuse(THETA8[:2], th[:2], AI_CORR * sig[:2] ** 2)
             if k % 10 == 9:
                 ekf.update_drag(a_m[:2], R_est)
                 e = ekf.x[IP] - q.p[:2]
@@ -141,55 +187,45 @@ def blind_leg(state, ekf, wind, V_D, psi_d, q_sched=None):
                 for hw in HALF_W:
                     if hw not in out and err > hw:
                         out[hw] = (float((q.p[:2] - p0_true) @ d), tb, 0)
-                if len(out) == len(HALF_W):
+                if stop and len(out) == len(HALF_W):
                     break
-            if q_sched is not None and k % 100 == 99:                      # once per second
-                ekf.q_wind = q_sched(ekf)
     for hw in HALF_W:
         if hw not in out:
-            out[hw] = (float((q.p[:2] - p0_true) @ d), T_BLIND, 1)         # censored: still inside at the time limit
+            out[hw] = (float((q.p[:2] - p0_true) @ d), t_max, 1)         # censored: still inside at the time limit
     return out
 
 
 def configure(method, state, obs, truth, wind, models):
-    """Block 3: build the filter each method starts the blind leg with. Returns (ekf, q_sched)."""
-    e, sched = state["ekf"].copy(), None
+    """Build the filter each method starts the blind leg with. Returns (ekf, AI module used in blind flight or None).
+    S0, S1  baseline filter as it is            S1k  baseline with the drag coefficient as online states
+    S2      batch observer (classical competitor, not part of the proposed system)
+    S4      baseline filter + AI module: AI report fused at hand-over and every 2 s in blind flight
+    S4-hand AI at hand-over only    S4-blind AI in blind flight only    S4-rep AI report overwrites the filter states
+    S4-1h   one head instead of 9 wind bands    S4-noins  AI without the integrated-accelerometer channels
+    S1+w, S1+kb, S5  ORACLE: true wind / true coefficients and biases / both."""
+    e = (state["aug"] if method == "S1k" else state["ekf"]).copy()
     e.t = state["t_h"]                                                     # filter clock = wind time from here on
-    if method in ("S0", "S1"):
+    if method in ("S0", "S1", "S1k"):
         return e, None
-    if method == "S1k":                                                    # baseline filter with k as online states
-        e = state["aug"].copy()
-        e.t = state["t_h"]
-        return e, None
-    if method == "S3":
-        e.set_theta(obs["theta"], observer.inflate(obs["P"], obs["rho"]))
+    if method == "S2":
+        e.set_theta(obs["theta"], obs["P"])
         return e, None
     if method.startswith("S4"):
-        var = method[3:]                                                   # "", noD, noS, noQ, noSw, 1h, noseq
-        m = models[{"1h": "1h", "noseq": "noseq"}.get(var, "full")]
-        d, s, qh = m.run(obs, state["psi"], len(state["psi"]) / 5.0)
-        a = m.weights(float(np.hypot(*obs["theta"][:2])))
-        theta, cov = ai_mod.apply(obs, a @ d, a @ s, use_delta=var != "noD", use_s=var != "noS")
-        e.set_theta(theta, cov)
-        if var == "noQ":
-            e.q_wind = Q_WIND
-        else:
-            e.q_wind = float(a @ qh)
-            if var != "noSw" and m.n_heads > 1:                            # re-select the band on the filter's own wind
-                sched = lambda f: float(m.weights(float(np.hypot(*f.x[IW]))) @ qh)
-        return e, sched
-    if method == "S2kb":                                                   # hand over k and b only; keep the filter's own wind
-        i = np.array([10, 11, 8, 9])
-        e.x[i] = obs["theta"][2:]
-        e.P[i, :] = 0.0; e.P[:, i] = 0.0
-        e.P[np.ix_(i, i)] = obs["P"][2:, 2:]
-        return e, None
-    e.set_theta(obs["theta"], obs["P"])                                    # S2 and the oracle variants built on it
-    if method in ("S5", "S2+k"):
+        var = method[3:]
+        m = models[{"1h": "1h", "noins": "noins"}.get(var, "full")]
+        if var != "blind":
+            theta, sig, _ = m.run(state["rec"].array(), 0.0, state["T_pat"])
+            if var == "rep":
+                e.replace(THETA8, theta, sig ** 2)
+            else:
+                e.P[IK, IK] = np.diag((K_SIGMA * e.x[IK]) ** 2)            # let the filter accept a report on k
+                e.fuse(THETA8, theta, sig ** 2)
+        return e, (None if var == "hand" else m)
+    if method in ("S5", "S1+kb"):
         e.fix(IK, truth.k)
-    if method in ("S5", "S2+b"):
         e.fix(IBM, truth.sensors.ba)
-    if method in ("S5", "S2+w"):
+        e.fix(IBP, state["bp_true"])
+    if method in ("S5", "S1+w"):
         e.wind_truth = wind                                                # ORACLE: true wind at every step
     return e, None
 
@@ -215,13 +251,14 @@ def run_flight(spec, measured=None, models=None):
                 wind_blind_change=float(np.linalg.norm(wind.mean(T_ALIGN + 55, T_ALIGN + 65)[:2] - w_h)))
 
     def leg(method, state, obs):
-        ekf, sched = configure(method, state, obs, truth, wind, models)
+        ekf, model = configure(method, state, obs, truth, wind, models)
         est = ekf.x.copy()
-        res = blind_leg(state, ekf, wind, spec["V_D"], truth.psi_d, sched)
+        res = blind_leg(state, ekf, wind, spec["V_D"], truth.psi_d, model)
         row = dict(base, method=method, sat_frac=state["sat_frac"],
                    err_w=float(np.linalg.norm(est[IW] - w_h)),
                    err_k=float(np.abs(est[IK] / truth.k - 1).mean()),
-                   err_b=float(np.linalg.norm(est[IBM] - truth.sensors.ba)), q_wind=float(ekf.q_wind))
+                   err_b=float(np.linalg.norm(est[IBM] - truth.sensors.ba)),
+                   err_bp=float(np.linalg.norm(est[IBP] - state["bp_true"])))
         for hw, (L, tb, cens) in res.items():
             W = int(2 * hw)
             row[f"L{W}"], row[f"t{W}"], row[f"cens{W}"] = L, tb, cens
@@ -232,14 +269,18 @@ def run_flight(spec, measured=None, models=None):
     rest = [m for m in methods if m != "S0"]
     if rest:
         state = gnss_phase(spec["pattern"], spec["T_C"], spec["V_D"], truth, wind, spec["scale"], with_aug="S1k" in rest)
-        obs = observer.solve(*state["obs_in"])
+        obs = observer.solve(*state["obs_in"]) if "S2" in rest else None
         for m in rest:
             leg(m, state, obs)
     return rows
 
 
+T_TRAIN_BLIND = max(ai_mod.CUTS)
+
+
 def training_sample(seed):
-    """One pattern-only flight in Dryden wind for the AI module: inputs of Block 2 and the labels."""
+    """One training flight in Dryden wind: pattern with GNSS, then blind flight on the baseline filter.
+    Returns the raw sensor log (AI input) and the labels. The true wind is a label only, never an input."""
     rng = np.random.default_rng([977, seed])
     case = {"kind": "dryden", "mean": float(rng.uniform(0, 10)), "intensity": float(rng.uniform(0.5, 2.0)), "id": seed}
     series, _ = make_wind(rng, case)
@@ -249,9 +290,10 @@ def training_sample(seed):
     pattern = str(rng.choice(["sweep", "circle"]))
     V_D = float(rng.choice([5.0, 8.0, 11.0]))
     state = gnss_phase(pattern, T_C, V_D, truth, wind, 1.0)
-    obs = observer.solve(*state["obs_in"])
-    seq, side = ai_mod.features(obs, state["psi"], T_C)
-    w_lab = np.array([wind.mean(T_ALIGN + tau - 5, T_ALIGN + tau + 5)[:2] for tau in ai_mod.TAUS])
-    return {"seq": seq, "side": side, "theta": obs["theta"].astype(np.float32), "P": obs["P"].astype(np.float32),
-            "kb": np.concatenate([truth.k, truth.sensors.ba]).astype(np.float32), "w_lab": w_lab.astype(np.float32),
+    ekf, rec = state["ekf"].copy(), state["rec"]
+    ekf.t = state["t_h"]
+    blind_leg(state, ekf, wind, V_D, truth.psi_d, rec=rec, t_max=T_TRAIN_BLIND, stop=False)
+    w_lab = np.array([wind.mean(T_ALIGN + c - 2, T_ALIGN + c + 2)[:2] for c in ai_mod.CUTS])
+    return {"log": rec.array(), "n_pat": int(round(T_C * ai_mod.FS)), "w_lab": w_lab.astype(np.float32),
+            "kb": np.concatenate([truth.k, truth.sensors.ba, state["bp_true"]]).astype(np.float32),
             "mean": np.float32(case["mean"])}

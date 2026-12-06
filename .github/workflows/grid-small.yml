@@ -6,7 +6,7 @@ on:
     inputs:
       n_train:
         description: Number of Dryden training flights
-        default: "3000"
+        default: "10000"
       budget_min:
         description: Time budget per flight shard [min]
         default: "75"
@@ -29,7 +29,7 @@ jobs:
   gen:
     needs: smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -49,7 +49,7 @@ jobs:
   train:
     needs: gen
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

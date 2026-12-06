@@ -10,14 +10,16 @@ import matplotlib.pyplot as plt
 plt.rcParams.update({"font.family": "DejaVu Sans", "pdf.fonttype": 42, "font.size": 9})
 t = json.load(open(sys.argv[1]))
 NAMES = {"full": ("Full network (9 wind-band branches)", "#f28e2b"), "1h": ("Single branch", "#4c78a8"),
-         "noseq": ("No sequence input", "#59a14f")}
+         "noins": ("No integrated-accelerometer channels", "#59a14f")}
 fig, (a, b) = plt.subplots(1, 2, figsize=(9.6, 3.6))
 for k, (lab, col) in NAMES.items():
     h = t["models"][k]["history"]
     a.plot(range(1, len(h) + 1), h, color=col, lw=1.8, label=lab)
-a.set_yscale("log")
+    if "train_history" in t["models"][k]:
+        tr = t["models"][k]["train_history"]
+        a.plot(range(1, len(tr) + 1), tr, color=col, lw=1.0, ls="--")
 a.set_xlabel("Training epoch")
-a.set_ylabel("Validation loss (lower is better)")
+a.set_ylabel("Loss (lower is better); solid: validation, dashed: training")
 a.set_title(f"(a) Loss per epoch, {t['n_train']:,} training flights", fontsize=9.5)
 a.legend(frameon=False, fontsize=8)
 n = [int(k) for k in t["curve"]]
@@ -32,7 +34,7 @@ b.set_xlim(0, max(n) * 1.12); b.set_ylim(0, max(v) * 1.2)
 for ax in (a, b):
     ax.grid(alpha=0.25, lw=0.5)
     ax.spines[["top", "right"]].set_visible(False)
-fig.text(0.5, -0.02, f"Without the AI (Block 1 alone) the same validation loss is {t['val_nll_block1_only']:.0f}. "
+fig.text(0.5, -0.02, f"An untrained network has validation loss {t['val_nll_untrained']:.2f}. "
          f"Validation set: {t['n_val']} Dryden flights not used for training.", ha="center", fontsize=8, color="#444444")
 fig.tight_layout()
 fig.savefig(sys.argv[2], bbox_inches="tight", pad_inches=0.08)

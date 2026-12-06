@@ -20,8 +20,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 from sim import flight
 from sim.wind import Measured
 
-BASE = ["S0", "S1", "S2", "S3", "S4", "S5"]
-ABLATION = ["S1k", "S2kb", "S4-noD", "S4-noS", "S4-noQ", "S4-noSw", "S4-1h", "S4-noseq", "S2+w", "S2+k", "S2+b"]
+BASE = ["S0", "S1", "S2", "S4", "S5"]
+ABLATION = ["S1k", "S4-hand", "S4-blind", "S4-rep", "S4-1h", "S4-noins", "S1+w", "S1+kb"]
 GRIDS = {
     # name: patterns, pattern durations, blind speeds, sensor scales, Dryden (means, seeds), measured (split, starts per day)
     "small": dict(patterns=["sweep", "circle"], T_C=[60.0, 120.0], V_D=[5.0, 8.0, 11.0], scale=[1.0],
@@ -66,7 +66,7 @@ def _init(models_dir, wind_dir):
     _M["models"] = None
     if models_dir:
         from sim import ai
-        _M["models"] = {n: ai.Module(pathlib.Path(models_dir) / f"{n}.pt") for n in ("full", "1h", "noseq")}
+        _M["models"] = {n: ai.Module(pathlib.Path(models_dir) / f"{n}.pt") for n in ("full", "1h", "noins")}
 
 
 def _run(spec):
@@ -79,7 +79,7 @@ def _run(spec):
 def smoke():
     """Fast checks before the big jobs start: determinism, oracle, near-ideal sensors."""
     spec = dict(flight_id=0, case={"kind": "dryden", "mean": 5.0, "intensity": 1.0, "id": 1}, pattern="sweep", T_C=60.0,
-                V_D=8.0, scale=1.0, methods=["S0", "S1", "S2", "S5"])
+                V_D=8.0, scale=1.0, methods=["S0", "S1", "S2", "S1+w", "S5"])
     t0 = time.time()
     a, b = flight.run_flight(spec), flight.run_flight(spec)
     dt = (time.time() - t0) / 2
@@ -89,7 +89,7 @@ def smoke():
     ideal = dict(spec, scale=0.01, case={"kind": "dryden", "mean": 4.0, "intensity": 1e-6, "id": 2}, methods=["S2"])
     r = flight.run_flight(ideal)[0]
     assert r["cens100"] == 1 and r["err_w"] < 0.05 and r["err_k"] < 0.01, f"near-ideal case must reach the time limit: {r}"
-    print(f"smoke OK: deterministic, oracle best {L}, ideal case censored; {dt:.1f} s per 4-method flight")
+    print(f"smoke OK: deterministic, oracle best {L}, ideal case censored; {dt:.1f} s per 5-method flight")
 
 
 if __name__ == "__main__":

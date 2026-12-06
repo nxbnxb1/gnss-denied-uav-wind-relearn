@@ -19,6 +19,7 @@ from . import quad
 K_NOM = quad.D2[:2] / quad.M                 # nominal drag coefficient over mass [1/m]
 IP, IV, IW, IBP, IBM, IK = slice(0, 2), slice(2, 4), slice(4, 6), slice(6, 8), slice(8, 10), slice(10, 12)
 THETA = np.array([4, 5, 10, 11, 8, 9])       # filter indices of theta = [w(2), k(2), bm(2)]
+THETA8 = np.array([4, 5, 10, 11, 8, 9, 6, 7])  # the same plus the prediction bias bp(2): what the AI module reports
 Q_WIND = 0.05                                # m/s/sqrt(s), default wind process noise (PX4 EKF2_WIND_NSD default value)
 R_DRAG = 0.2 ** 2                            # (m/s^2)^2, drag measurement noise per axis
 R_GPOS, R_GVEL = 1.5 ** 2, 0.1 ** 2
@@ -121,6 +122,19 @@ class EKF:
         self.x[i] = val
         self.P[i, :] = 0.0; self.P[:, i] = 0.0
         self.P[i, i] = var
+
+    def fuse(self, idx, z, var):
+        """Fuse direct measurements z of the states idx with variances var (used for the AI module's outputs)."""
+        idx = np.asarray(idx)
+        H = np.zeros((len(idx), 12)); H[np.arange(len(idx)), idx] = 1.0
+        self._update(H, np.asarray(z) - self.x[idx], np.asarray(var, float))
+
+    def replace(self, idx, z, var):
+        """Overwrite the states idx and their variances; cross terms to other states are cleared."""
+        idx = np.asarray(idx)
+        self.x[idx] = z
+        self.P[idx, :] = 0.0; self.P[:, idx] = 0.0
+        self.P[idx, idx] = var
 
     def set_theta(self, theta, cov):
         """Hand-over (Block 3): load theta = [w, k, bm] and its 6x6 covariance; cross terms to other states are cleared."""
