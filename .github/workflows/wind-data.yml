@@ -1,0 +1,29 @@
+name: wind-data
+# Tải gió MoTUS từ Zenodo, nén gọn và lưu vào cache của Actions.
+# Các workflow thí nghiệm lấy lại bằng actions/cache/restore với restore-keys: motus-anem7-
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Số ngày tải thêm trong lần chạy này (0 = tất cả)"
+        default: "0"
+permissions:
+  contents: read
+jobs:
+  motus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: data/wind/motus
+          key: motus-anem7-${{ github.run_id }}
+          restore-keys: motus-anem7-
+      - run: sudo apt-get install -y -q libarchive-tools
+      - run: pip install -q -r requirements.txt
+      - run: python scripts/get_motus.py --days "${{ inputs.days }}"
+      - run: ls data/wind/motus | wc -l && du -sh data/wind/motus
