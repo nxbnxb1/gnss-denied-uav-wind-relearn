@@ -1,0 +1,85 @@
+\section{Mô hình mô phỏng (``thế giới thật'' trong máy tính)}
+
+\subsection{Máy bay}
+\begin{longtable}{@{}p{4.6cm}p{3.6cm}p{6.6cm}@{}}
+\toprule Đại lượng & Giá trị & Nguồn / nhãn\\\midrule\endhead
+Khung máy & SK8, bốn cánh quạt & \Std{} \cite{chenbai2026} Bảng II\\
+Khối lượng $m$ & 7{,}910 kg & \Std{} \cite{chenbai2026} Bảng II\\
+Khoảng cách hai mô-tơ & 1{,}0414 m & \Std{} \cite{chenbai2026}; hiểu là đường chéo khung chữ X: \Own\\
+Hệ số cản bậc hai $D_2$ (trục thân $x,y,z$) & $(0{,}36;\,0{,}28;\,0{,}35)$ N\,s$^2$/m$^2$ & \Std{} \cite{chenbai2026} mục IV-B. \emph{Còn nghi vấn:} chưa rõ $D_2$ đã gồm $\tfrac12\rho$ hay chưa; cần đọc lại bản gốc\\
+Hệ số cản chia khối lượng $k=D_2/m$ & $(0{,}0455;\,0{,}0354)$ 1/m & Tính từ hai dòng trên (\texttt{K\_NOM})\\
+Hệ số cản thật của từng chuyến & $k\cdot(1+\delta)$, $\delta\sim U(-15\,\%,+15\,\%)$ mỗi trục & \Own{} (bộ lọc không biết $\delta$)\\
+Mô-men quán tính & $(0{,}35;\,0{,}35;\,0{,}60)$ kg\,m$^2$ & \Own{} ước lượng, bài gốc không cho\\
+Lực đẩy tối đa mỗi rô-to & 5372 gf (52{,}7 N) & \Std{} bảng thử của hãng T-Motor MN505-S KV320, cánh 20 inch; chưa mở lại bản gốc\\
+Hằng số thời gian rô-to & 0{,}05 s & \Own{} ước lượng\\
+Góc nghiêng tối đa & $45^\circ$ & \Std{} mặc định PX4 \texttt{MPC\_TILTMAX\_AIR} \cite{px4}; chưa kiểm lại lần này\\
+Tốc độ tối đa so với không khí & $\approx 14{,}7$ m/s & Tính: nghiêng $45^\circ$ cân bằng với lực cản trục $x$\\
+Độ cao bay & 50 m & \Own\\
+\bottomrule
+\end{longtable}
+
+\textbf{Phương trình chuyển động} \Std{} (vật rắn 6 bậc tự do, lực cản bậc hai theo trục thân như \cite{chenbai2026}):
+\begin{align}
+\dot\pp&=\vv, & \dot\vv&=g\,\mathbf{e}_3+\R\,\mathbf{f}, &
+\mathbf{f}&=-\tfrac{1}{m}\,D_2\odot\lVert\uu\rVert\,\uu-\tfrac{T}{m}\mathbf{e}_3, &
+\uu&=\R^\top(\vv-\ww), \label{eq:dyn}
+\end{align}
+trong đó $\pp,\vv$ là vị trí, vận tốc trong hệ Bắc--Đông--Xuống (NED), $\R$ là ma trận xoay từ thân sang NED, $\ww$ là gió, $\uu$ là vận tốc so với không khí trong trục thân, $T$ tổng lực đẩy, $\odot$ là nhân từng trục. $\mathbf{f}$ chính là \emph{lực riêng} mà một gia tốc kế lý tưởng đo được. Bước tích phân 0{,}01~s.
+
+\textbf{Điều khiển} \Own{}: bộ điều khiển nối tầng vị trí $\to$ vận tốc $\to$ tư thế $\to$ tốc độ góc (cấu trúc phổ biến, sai số tư thế dạng hình học như \cite{lee2010}); mọi hệ số khuếch đại là tự chọn (\texttt{sim/quad.py}). Khi còn GNSS bộ điều khiển bám quỹ đạo theo trạng thái thật; khi bay mù nó lái theo vị trí, vận tốc \emph{của bộ lọc}.
+
+\begin{giai}
+Chỉ khối lượng và hệ số cản là lấy từ bài báo. Mô-men quán tính và hằng số rô-to là ước lượng của tôi; chúng chỉ ảnh hưởng tới độ ``mượt'' khi đổi tư thế, không vào trực tiếp phương trình dẫn đường. Điểm cần cẩn thận nhất là $D_2$: nếu bản gốc định nghĩa khác (có hay không có $\tfrac12\rho$) thì lực cản lệch khoảng 1{,}6 lần. Bài \cite{chenbai2026} là bài trả phí, \textbf{cần anh/chị tải giúp} để tôi kiểm lại đúng một con số này.
+\end{giai}
+
+\subsection{Gió}\label{sec:wind}
+\textbf{(a) Gió Dryden} \Std{} --- dùng để \emph{huấn luyện AI} và làm một phần bộ kiểm tra. Mô hình nhiễu động Dryden tầm thấp của tiêu chuẩn MIL-F-8785C \cite{mil8785c} (công thức đọc lại qua \cite{mathworksdryden}, chưa mở bản tiêu chuẩn gốc). Với $h$ là độ cao tính bằng foot và $W_{20}$ là gió ở 20 ft:
+\begin{gather}
+\sigma_w=0{,}1\,W_{20},\qquad \frac{\sigma_u}{\sigma_w}=\frac{\sigma_v}{\sigma_w}=\frac{1}{(0{,}177+0{,}000823h)^{0{,}4}},\qquad
+L_u=L_v=\frac{h}{(0{,}177+0{,}000823h)^{1{,}2}},\\
+H_u(s)=\sigma_u\sqrt{\frac{2L_u}{\pi V}}\,\frac{1}{1+\frac{L_u}{V}s},\qquad
+H_v(s)=\sigma_v\sqrt{\frac{L_v}{\pi V}}\,\frac{1+\sqrt3\frac{L_v}{V}s}{\bigl(1+\frac{L_v}{V}s\bigr)^2}.
+\end{gather}
+Gió = gió trung bình (hướng ngẫu nhiên) + thành phần dọc $u$ và ngang $v$ là nhiễu trắng đi qua hai bộ lọc trên.
+
+Những chỗ tôi \Own{} làm khác tiêu chuẩn: (i) lấy tốc độ gió trung bình ở độ cao bay thay cho $W_{20}$; (ii) tốc độ $V$ đổi thang dài sang thang thời gian lấy bằng $\max(\text{gió trung bình},\,5~\text{m/s})$ thay cho tốc độ máy bay, tức là coi gió là hàm của \emph{thời gian} tại một điểm, không mô phỏng cấu trúc không gian dọc đường bay; (iii) bỏ thành phần thẳng đứng; (iv) thêm hệ số \texttt{intensity} nhân vào $\sigma_u,\sigma_v$ (0{,}5; 1; 2) để thử gió êm hơn và giật hơn chuẩn.
+
+\textbf{(b) Gió đo thật} \Std{} --- \emph{chỉ dùng để đánh giá}, không bao giờ dùng để huấn luyện. Ba bộ số liệu máy đo gió siêu âm 10--20 Hz, tải tự do từ Zenodo, đưa về 10 Hz:
+\begin{center}\begin{tabular}{@{}llll@{}}
+\toprule Bộ & Nơi đo, độ cao & Số ngày đã có & Nguồn\\\midrule
+Hartheim (DE-Har) & trên tán rừng, đồng bằng sông Rhine, $\approx$27 m & 6 & \cite{hartheim}\\
+MoTUS & cột đo trong khuôn viên EPFL (đô thị) & 4 & \cite{motus}\\
+PIANO & mái nhà trung tâm Innsbruck, 42{,}8 m & 1 & \cite{piano}\\
+\bottomrule\end{tabular}\end{center}
+Đoạn gió nào thiếu quá 1\,\% mẫu hoặc có lỗ hổng dài hơn 2~s thì bị loại \Own.
+
+\begin{giai}
+Gió thật không được đưa vào huấn luyện để phép thử là ``thi đề lạ'': AI chỉ học trên gió do công thức sinh ra, rồi bị chấm trên gió ngoài đời. Gió ở đây là giá trị một cột đo đứng yên ghi được; máy bay bay qua không gian nên gió nó gặp thật ra còn đổi theo vị trí. Đây là một \textbf{hạn chế đã biết} của mô phỏng. Số ngày của MoTUS và PIANO còn ít vì máy chủ Zenodo liên tục lỗi khi tải; bộ gió dùng cho lưới cuối được ``đóng băng'' thành một gói trước khi chạy để mọi phần của lưới thấy cùng một bộ.
+\end{giai}
+
+\subsection{Cảm biến}\label{sec:sensors}
+Mỗi chuyến bay rút ngẫu nhiên một bộ sai số cảm biến; mọi phương pháp của chuyến đó dùng \emph{cùng} bộ này. Cột ``Mốc có nguồn'' cho biết con số nằm ở đâu so với tài liệu.
+
+\begin{longtable}{@{}p{3.3cm}p{3.5cm}p{8.2cm}@{}}
+\toprule Sai số (mã: \texttt{sim/nav.py}) & Giá trị mô phỏng (1$\sigma$) & Mốc có nguồn và nhãn\\\midrule\endhead
+Gia tốc kế: nhiễu mỗi mẫu 50 Hz & 0{,}10 m/s$^2$ & \Own, nằm giữa hai mốc: sàn nhiễu của chip ICM-20689 là 150 $\mu g/\sqrt{\text{Hz}}$ \cite{icm20689} $\Rightarrow$ 0{,}007 m/s$^2$ cho trung bình 0{,}02 s (nhân $\sqrt{25~\text{Hz}}$); và giá trị PX4 dùng khi bay thật (có rung) \texttt{EKF2\_ACC\_NOISE} = 0{,}35 m/s$^2$ \cite{px4}\\
+Gia tốc kế: độ lệch (bias) cố định mỗi trục & 0{,}10 m/s$^2$ & \Own, giữa các mốc: sau hiệu chuẩn nhà máy 0{,}02 m/s$^2$ \cite{martin2016}; chưa hiệu chuẩn $\pm$20 mg = 0{,}20 m/s$^2$ (ICM-42688-P, BMI088 \cite{icm42688,bmi088}); PX4 \texttt{EKF2\_ABIAS\_INIT} = 0{,}2 m/s$^2$ \cite{px4}\\
+Con quay: nhiễu mỗi mẫu 50 Hz & 0{,}05 $^\circ$/s & \Own, giữa: ICM-20689 0{,}006 $^\circ$/s/$\sqrt{\text{Hz}}$ \cite{icm20689} $\Rightarrow$ 0{,}03 $^\circ$/s; BMI088 0{,}014 $^\circ$/s/$\sqrt{\text{Hz}}$ \cite{bmi088} $\Rightarrow$ 0{,}07 $^\circ$/s\\
+Con quay: bias cố định & 0{,}10 $^\circ$/s & \Own, giữa: trôi trong lúc chạy 0{,}01 $^\circ$/s \cite{woodman2007}; lệch ban đầu $\pm$0{,}5 đến $\pm$1 $^\circ$/s \cite{icm42688,bmi088}. Giả định đã hiệu chuẩn khi đứng yên trước cất cánh\\
+La bàn: lệch hướng cố định & 1{,}0$^\circ$ & \Own. \emph{Lạc quan:} datasheet BMM150 ghi sai số hướng $\pm$2{,}5$^\circ$ sau hiệu chuẩn \cite{bmm150}; chip IST8310 của Pixhawk 4 chưa kiểm được\\
+La bàn: nhiễu hướng & 0{,}5$^\circ$ & \Own\\
+Khí áp kế: nhiễu độ cao & 0{,}5 m & \Own, giữa: MS5611 1{,}2 Pa $\approx$ 0{,}10 m \cite{ms5611}; BMP388 $\pm$8 Pa $\approx$ 0{,}66 m \cite{bmp388}\\
+GNSS vị trí: phần trôi chậm (thời gian tương quan 60 s) & 1{,}5 m ngang; 3 m đứng & Tổng ngang mỗi trục $\sqrt{1{,}5^2+0{,}5^2}=1{,}58$ m, khớp \Std{} u-blox NEO-M9N: CEP 2{,}0 m $\Rightarrow$ 1{,}70 m mỗi trục \cite{neom9n}. Cách tách thành hai phần và 60 s: \Own\\
+GNSS vị trí: nhiễu trắng & 0{,}5 m ngang; 1 m đứng & như trên\\
+GNSS vận tốc & 0{,}05 m/s ngang; 0{,}10 đứng & \Std{} NEO-M9N, ZED-F9P: 0{,}05 m/s \cite{neom9n,zedf9p}\\
+Sai số nghiêng ban đầu của bộ lọc & 0{,}5$^\circ$ & \Own\\
+Tần số: IMU 50 Hz (trung bình 2 bước mô phỏng), GNSS 5 Hz, la bàn 10 Hz, khí áp 5 Hz & & \Own\\
+Hệ số nhân toàn bộ sai số (\texttt{scale}) & 1; 0{,}1; 0{,}01 & \Own{} --- để thử độ nhạy\\
+\bottomrule
+\end{longtable}
+
+Quy đổi mật độ nhiễu sang nhiễu của mẫu trung bình 0{,}02~s: $\sigma = N\sqrt{1/(2\cdot0{,}02)} = 5N$ (băng thông tương đương 25 Hz). CEP sang $\sigma$ mỗi trục: chia 1{,}1774.
+
+\begin{giai}
+Datasheet chỉ cho ``sàn nhiễu'' của con chip đặt yên trên bàn. Trên máy bay thật còn rung, nhiệt, lắp lệch, nên con số thực lớn hơn nhiều; PX4 vì thế đặt mặc định lớn hơn datasheet khoảng 50 lần. Tôi chọn giá trị \emph{nằm giữa} hai mốc có nguồn và nói rõ đó là lựa chọn. Để kết luận không phụ thuộc vào lựa chọn này, lưới thí nghiệm có nhánh nhân toàn bộ sai số với 0{,}1 và 0{,}01. Mô hình hiện \emph{không} có: bias đổi theo nhiệt độ, sai hệ số tỉ lệ, lệch trục, nhiễu rung --- tất cả là hạn chế phải ghi trong bài.
+\end{giai}

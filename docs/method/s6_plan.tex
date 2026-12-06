@@ -1,0 +1,76 @@
+\section{Kế hoạch triển khai}
+
+\subsection{Nơi chạy và cấu trúc mã}
+Mọi tính toán nặng chạy trên \textbf{GitHub Actions} (máy cá nhân chỉ chạy các phép thử ngắn vài phút, không lưu dữ liệu). Mã Python tự viết, độc lập hoàn toàn với dự án trước của cộng sự: không dùng mã và không dùng kết quả đầu ra của dự án đó.
+\begin{center}\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule Tệp & Việc\\\midrule
+\texttt{config/uav.toml} & thông số máy bay, cảm biến, kèm mã nguồn trích\\
+\texttt{sim/quad.py} & động lực học và bộ điều khiển\\
+\texttt{sim/wind.py} & gió Dryden, đọc gió đo thật\\
+\texttt{sim/nav.py} & mô hình sai số cảm biến, bộ lọc nền\\
+\texttt{sim/ai.py} & mô-đun AI\\
+\texttt{sim/observer.py} & bộ ước lượng bình phương tối thiểu (S2)\\
+\texttt{sim/flight.py} & kịch bản bay, các phương án\\
+\texttt{scripts/gen\_train.py}, \texttt{train\_ai.py} & sinh dữ liệu, huấn luyện\\
+\texttt{scripts/run\_grid.py}, \texttt{merge\_grid.py} & chạy lưới, gộp và làm báo cáo\\
+\texttt{.github/workflows/grid-final.yml} & dây chuyền lưới cuối\\
+\bottomrule\end{tabularx}\end{center}
+
+\subsection{Dây chuyền lưới cuối}
+\begin{center}
+\begin{tikzpicture}[node distance=5mm,>=Stealth,font=\small,
+ b/.style={draw,rounded corners=2pt,fill=blue!6,minimum height=8mm,inner xsep=4pt,align=center}]
+\node[b] (a) {1. Kiểm tra\\khói};
+\node[b,right=of a] (b) {2. Sinh dữ liệu\\$\times$20 máy};
+\node[b,right=of b] (c) {3. Huấn luyện\\3 mạng};
+\node[b,right=of c] (d) {4. Bay lưới\\$\times$20 máy};
+\node[b,right=of d] (e) {5. Gộp,\\báo cáo};
+\node[b,below=of c,fill=green!8] (w) {Đóng băng bộ gió};
+\draw[->] (a)--(b);\draw[->] (b)--(c);\draw[->] (c)--(d);\draw[->] (d)--(e);\draw[->] (w)-|(d);
+\end{tikzpicture}
+\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=1pt]
+\item \textbf{Kiểm tra khói}: tất định, trần S5, cảm biến gần lý tưởng. Sai là dừng cả dây chuyền.
+\item \textbf{Sinh dữ liệu huấn luyện}: 10\,000 chuyến Dryden, chia 20 máy.
+\item \textbf{Huấn luyện} 3 mạng + đường cong học; lưu lịch sử mất mát huấn luyện/kiểm định và sai số theo đơn vị vật lý.
+\item \textbf{Bay lưới}: 354 điều kiện gió xáo trộn rồi chia 20 máy; đơn vị công việc là một điều kiện gió (chạy đà một lần, rồi mọi chuyến của nó).
+\item \textbf{Gộp}: bảng trung vị, so sánh theo cặp, tách thành phần, độ nhạy cảm biến, ngày chưa xem; kèm báo cáo huấn luyện.
+\end{enumerate}
+
+\subsection{Các bước còn lại, theo thứ tự}
+\begin{longtable}{@{}p{0.5cm}p{8.6cm}p{5.8cm}@{}}
+\toprule & Việc & Điều kiện coi là xong\\\midrule\endhead
+1 & Anh/chị duyệt tài liệu này (đặc biệt các ô \Own{} và mục~\ref{sec:open}) & có ý kiến chốt\\
+2 & Kiểm lại $D_2$ với bản gốc \cite{chenbai2026} (cần tải giúp) & khớp, hoặc sửa và ghi lại\\
+3 & Đưa mã lưới cuối lên kho (đang ở máy, đã thử thông toàn chuỗi với 30 chuyến huấn luyện và 2 chuyến bay) & kiểm tra khói trên GitHub đạt\\
+4 & Chạy dây chuyền lưới cuối & 6\,372 chuyến, 0 lỗi\\
+5 & Đọc báo cáo: kiểm chuỗi nhân quả (mục~\ref{sec:causal}) trước khi kết luận & mỗi kết luận có đủ mắt xích\\
+6 & Vẽ hình (PDF) và viết kết quả & --\\
+\bottomrule
+\end{longtable}
+
+\subsection{Kết quả thử đã có (để biết đang đứng ở đâu)}\label{sec:status}
+Đây là các lần \emph{chạy thử} trên lưới nhỏ (1\,212 chuyến, 3 ngày gió thật mỗi bộ), không phải kết quả cuối:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+\item Với bộ lọc nền hiện tại, không AI: quãng đường bay mù trung vị ($W=100$ m) của bay thẳng 767 m, bay hình 766 m, biết hết (S5) 1920 m. \textbf{Bay hình so với bay thẳng: 0\,\%}.
+\item Bay hình \emph{có} làm bộ lọc chính xác hơn tại ranh giới: sai số gió 0{,}74 $\to$ 0{,}44 m/s, nghiêng 1{,}61$^\circ\to$0{,}19$^\circ$, bias gia tốc kế 0{,}19 $\to$ 0{,}02 m/s$^2$. Nhưng gió đổi trung vị 0{,}84 m/s chỉ sau 60 s bay mù, lớn hơn phần cải thiện, và cả hai nhánh đều vào với vị trí, vận tốc chuẩn nhờ GNSS.
+\item Được cho biết gió thật suốt chặng mù (S1+w): \textbf{+49\,\%} (khoảng 90\,\%: +37 đến +68). Vậy đòn bẩy nằm ở việc \emph{bám theo gió trong lúc bay mù}, không nằm ở việc biết gió chuẩn hơn tại ranh giới.
+\item AI phiên bản hiện tại mới chỉ được thử với bộ lọc đời trước (S4 so S1: $-2\,\%$); \textbf{chưa huấn luyện lại với bộ lọc hiện tại}. Lưới cuối sẽ làm việc này.
+\end{itemize}
+
+\begin{giai}
+Nói thẳng: bằng chứng hiện có \emph{chưa ủng hộ} giả thuyết ``bay hình giúp đi xa hơn''. Lưới cuối được thiết kế để trả lời dứt khoát, kể cả khi câu trả lời là ``không''. Một kết quả ``không, và đây là lý do có số liệu: gió đổi nhanh hơn mức mà việc học lại bù được'' vẫn là một kết luận khoa học chặt, cùng hướng với cảnh báo của \cite{merckelbach2016} (ước lượng mới chỉ có ích khi môi trường đổi chậm so với độ dài chặng sau) và số liệu của \cite{gallo2021}.
+\end{giai}
+
+\subsection{Việc còn mở và hạn chế}\label{sec:open}
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+\item \textbf{Hệ số cản $D_2$}: nghi vấn $\tfrac12\rho$, cần bản gốc \cite{chenbai2026}.
+\item \textbf{Bộ chỉnh bộ lọc}: nên thêm một bộ thứ ba đúng mặc định PX4 (phương sai lực cản 2{,}5) để mốc so sánh có nguồn hoàn toàn. Chưa làm; nếu anh/chị đồng ý tôi thêm trước khi chạy lưới cuối.
+\item \textbf{La bàn}: sai số hướng 1$^\circ$ là lạc quan so với mốc $\pm2{,}5^\circ$ \cite{bmm150}; lưới chỉ thử theo hướng giảm sai số (0{,}1; 0{,}01), chưa thử tăng.
+\item \textbf{Phép thử giả dược} chưa có nhóm.
+\item Kết quả lạ ở lần thử: cho bộ lọc biết $k$ và bias thật lại kém đi 5\,\% (S1+kb); chưa giải thích được.
+\item \textbf{Gió} là hàm thời gian tại một điểm; không có cấu trúc không gian, không có gió đứng.
+\item \textbf{Cảm biến} không có trôi theo nhiệt, rung, sai hệ số tỉ lệ; \textbf{mô hình cản} chỉ bậc hai, trong khi máy bay thật có thêm cản tuyến tính của rô-to \cite{leishman2014,faessler2018}.
+\item Số ngày gió thật còn ít (11 ngày, PIANO chỉ 1 ngày).
+\item Toàn bộ là mô phỏng; chưa có bay thật.
+\end{enumerate}

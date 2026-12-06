@@ -1,0 +1,73 @@
+\section{Bộ lọc dẫn đường nền (phương pháp chuẩn)}\label{sec:filter}
+
+\subsection{Nguồn gốc}
+\Std{} Bộ lọc nền là \textbf{bộ lọc Kalman mở rộng dạng sai số} (error-state EKF) ghép quán tính với GNSS, loại bộ lọc tiêu chuẩn trong dẫn đường \cite{sola2017,groves2013}. Cấu trúc trạng thái và các phép cập nhật làm theo bộ lọc \textbf{EKF2 của PX4} \cite{px4} --- phần mềm lái tự động mã nguồn mở dùng trên chính dòng Pixhawk của khung SK8 --- gồm cả phép \emph{hợp nhất lực cản cho máy bay nhiều cánh quạt} (multirotor drag fusion) để ước lượng gió mà không cần cảm biến gió. Tôi đã đọc mã nguồn PX4 (nhánh \texttt{main}, commit \texttt{96e2f63}, ngày 5/12/2026) để đối chiếu. Mã trong \texttt{sim/nav.py} là \textbf{tôi tự viết lại}, không sao chép mã PX4.
+
+\subsection{Trạng thái}
+Tư thế danh định $\R$ và véc-tơ 20 phần tử:
+\[
+\mathbf{x}=\bigl[\ \underbrace{\delta\boldsymbol\theta}_{3}\ \ \underbrace{\vv}_{3}\ \ \underbrace{\pp}_{3}\ \ \underbrace{\bb_g}_{3}\ \ \underbrace{\bb_a}_{3}\ \ \underbrace{\ww}_{2}\ \ \underbrace{b_\text{mag}}_{1}\ \ \underbrace{\mathbf{k}}_{2}\ \bigr]
+\]
+sai số tư thế, vận tốc, vị trí, bias con quay, bias gia tốc kế, gió Bắc/Đông, độ lệch hướng la bàn, hệ số cản chia khối lượng (trục $x,y$). Trong bộ lọc nền, $\mathbf{k}$ là hằng số (phương sai 0).
+
+\begin{center}\begin{tabularx}{\textwidth}{@{}Xl@{}}
+\toprule So với PX4 EKF2 (24 trạng thái sai số \cite{px4}) & Nhãn\\\midrule
+Giống: tư thế, vận tốc, vị trí, bias con quay, bias gia tốc kế, gió 2 chiều & \Std\\
+Khác: PX4 có 6 trạng thái từ trường (trường trái đất + lệch thân); ở đây la bàn rút gọn thành \emph{một phép đo hướng} với \emph{một} trạng thái lệch hướng & \Own\\
+Khác: thêm 2 trạng thái hệ số cản (chỉ ``mở'' trong các biến thể, mục~\ref{sec:methods}); PX4 coi hệ số cản là tham số cố định & \Own\\
+Lược bỏ: cổng loại phép đo bất thường, bù trễ phép đo, chuyển động quay của trái đất, trạng thái địa hình & \Own\\
+\bottomrule\end{tabularx}\end{center}
+
+\subsection{Bước dự đoán (50 Hz)}
+\Std{} \cite{sola2017} Với số đo gia tốc kế $\aaa_m$ và con quay $\boldsymbol\omega_m$, đặt $\aaa=\aaa_m-\bb_a$, $\boldsymbol\omega=\boldsymbol\omega_m-\bb_g$:
+\begin{align}
+\pp&\leftarrow\pp+\vv\,\Delta t, & \vv&\leftarrow\vv+(\R\aaa+\mathbf{g})\Delta t, & \R&\leftarrow\R\,\exp([\boldsymbol\omega\Delta t]_\times),\\
+\mathbf{P}&\leftarrow\mathbf{F}\mathbf{P}\mathbf{F}^\top+\mathbf{Q}\Delta t, &&&&
+\end{align}
+với các khối khác không của $\mathbf{F}-\mathbf{I}$: $\partial\delta\boldsymbol\theta/\partial\delta\boldsymbol\theta=-[\boldsymbol\omega]_\times\Delta t$, $\partial\delta\boldsymbol\theta/\partial\bb_g=-\mathbf{I}\Delta t$, $\partial\vv/\partial\delta\boldsymbol\theta=-\R[\aaa]_\times\Delta t$, $\partial\vv/\partial\bb_a=-\R\Delta t$, $\partial\pp/\partial\vv=\mathbf{I}\Delta t$. Gió, bias, lệch la bàn là bước ngẫu nhiên (random walk), giống PX4 \cite{px4}.
+
+\subsection{Các phép cập nhật}
+Mọi phép cập nhật dùng công thức Kalman chuẩn với dạng Joseph cho hiệp phương sai \cite{groves2013}; sau cập nhật, sai số tư thế được dồn vào $\R$ rồi đặt về 0 \cite{sola2017}.
+\begin{center}\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule Phép đo & Tần số & Mô hình đo\\\midrule
+GNSS \Std & 5 Hz, chỉ khi còn GNSS & vị trí và vận tốc NED đo trực tiếp\\
+La bàn \Own{} (dạng rút gọn) & 10 Hz & $z=\psi(\R)+b_\text{mag}$\\
+Khí áp kế \Std & 5 Hz, khi bay mù & độ cao đo trực tiếp\\
+Lực cản \Std{} + sửa đổi & 10 Hz, luôn bật & phương trình \eqref{eq:drag}\\
+\bottomrule\end{tabularx}\end{center}
+
+\textbf{Hợp nhất lực cản.} Số đo là lực riêng theo hai trục ngang của thân do gia tốc kế đo:
+\begin{equation}
+\aaa_{m,xy}= -\,\mathbf{k}\odot\lVert\uu\rVert\,\uu_{xy}+\bb_{a,xy}+\text{nhiễu},\qquad \uu=\R^\top\!\bigl(\vv-[\ww;0]\bigr). \label{eq:drag}
+\end{equation}
+Đây là cùng ý tưởng với PX4, nơi lực riêng dự đoán là $-\tfrac12\rho\,\lVert\uu\rVert u_i/\text{BCOEF}_i - \text{MCOEF}\,u_i$ \cite{px4}. Quan hệ: $k=\rho/(2\,\text{BCOEF})$; $k_x=0{,}0455$ ứng với BCOEF$_x\approx13{,}5$ kg/m$^2$ ở $\rho=1{,}225$.
+
+Khác PX4: (i) \Own{} bỏ số hạng tuyến tính MCOEF (cản động lượng của rô-to), vì mô hình máy bay \eqref{eq:dyn} lấy từ \cite{chenbai2026} chỉ có cản bậc hai; (ii) \Own{} ma trận đo có cả đạo hàm theo bias gia tốc kế $\bb_{a,xy}$ --- trong PX4 bias được trừ khỏi số đo nhưng đạo hàm theo bias bằng 0; (iii) \Own{} hợp nhất hai trục cùng lúc thay vì lần lượt. Giống PX4: cập nhật \emph{toàn bộ} trạng thái (không chỉ gió), và vẫn chạy khi không có GNSS.
+
+\begin{giai}
+\textbf{Bộ lọc biết gió bằng cách nào khi không có cảm biến gió?} Máy bay bị không khí cản; lực cản tỉ lệ với bình phương tốc độ so với không khí. Gia tốc kế đo được lực cản đó. Biết lực cản và hệ số cản $\Rightarrow$ suy ra tốc độ so với không khí; có GNSS thì biết tốc độ so với đất; hiệu hai cái là gió. Khi mất GNSS, phép đo lực cản vẫn còn: nó cho biết tốc độ so với không khí, cộng với gió đã biết thì ra tốc độ so với đất. Vì vậy \textbf{gió sai bao nhiêu thì vận tốc bay mù sai gần bấy nhiêu} --- đó là lý do gió là trung tâm của bài toán. Công trình \cite{gallo2021} cũng kết luận phần lớn sai số bay mù đến từ gió thay đổi sau khi mất GNSS.
+
+Tài liệu PX4 chỉ nói drag fusion ước lượng gió; việc dùng nó để kéo dài bay mù cho máy bay nhiều cánh quạt không phải tính năng PX4 công bố (PX4 chỉ nêu điều đó cho cánh bằng có ống đo tốc độ gió). Trong mã PX4, drag fusion vẫn chạy khi mất GNSS nhưng không được tính là nguồn hỗ trợ định vị. Cách dùng ở đây vì thế là \emph{áp dụng phép đo chuẩn vào một việc mà PX4 không cam kết}.
+\end{giai}
+
+\subsection{Tham số bộ lọc}
+\begin{longtable}{@{}p{4.9cm}p{3.1cm}p{7.0cm}@{}}
+\toprule Tham số (tên trong mã) & Giá trị & Nguồn / nhãn; giá trị mặc định PX4 để so \cite{px4}\\\midrule\endhead
+Nhiễu quá trình gió (\texttt{Q\_WIND}) & 0{,}05 m/s/$\sqrt{\text{s}}$ & \Std{} = PX4 \texttt{EKF2\_WIND\_NSD} mặc định 0{,}05\\
+Phương sai đo lực cản (\texttt{R\_DRAG}) & $(0{,}2~\text{m/s}^2)^2=0{,}04$ & \Own. PX4 \texttt{EKF2\_DRAG\_NOISE} mặc định 2{,}5 (lớn hơn nhiều, sàn 0{,}5)\\
+Bộ chỉnh thay thế (\texttt{ALT\_TUNING}) & gió 0{,}2; lực cản 0{,}25 & \Own{} --- dùng cho S0t, S1t để thử độ nhạy theo cách chỉnh\\
+Đo GNSS: vị trí; vận tốc (\texttt{R\_GNSS}) & 1{,}5; 1{,}5; 3 m và 0{,}1; 0{,}1; 0{,}2 m/s & \Own, đặt gần sai số thật của cảm biến mô phỏng. PX4: 0{,}5 m; 0{,}3 m/s\\
+Đo hướng la bàn (\texttt{R\_MAG}) & $(1^\circ)^2$ & \Own. PX4 \texttt{EKF2\_HEAD\_NOISE} 0{,}3 rad\\
+Đo khí áp (\texttt{R\_BARO}) & $(1~\text{m})^2$ & \Own. PX4 3{,}5 m\\
+Nhiễu quá trình vận tốc & 0{,}015 m/s/$\sqrt{\text{s}}$ & Tính từ nhiễu gia tốc kế mô phỏng: $0{,}10\times\sqrt{0{,}02}=0{,}014$\\
+Nhiễu quá trình tư thế & $2\times10^{-4}$ rad/$\sqrt{\text{s}}$ & \Own, cùng bậc nhiễu con quay mô phỏng ($1{,}2\times10^{-4}$)\\
+Nhiễu quá trình bias gia tốc kế & $10^{-3}$ m/s$^2$/$\sqrt{\text{s}}$ & \Own. PX4 \texttt{EKF2\_ACC\_B\_NOISE} 0{,}003\\
+Nhiễu quá trình bias con quay & $10^{-5}$ rad/s/$\sqrt{\text{s}}$ & \Own. PX4 \texttt{EKF2\_GYR\_B\_NOISE} 0{,}001\\
+Nhiễu quá trình lệch la bàn & $10^{-5}$ rad/$\sqrt{\text{s}}$ & \Own\\
+Độ bất định ban đầu (1$\sigma$) & nghiêng 1$^\circ$, hướng 3$^\circ$; vận tốc 0{,}2--0{,}3 m/s; vị trí 2--4 m; bias con quay 0{,}15 $^\circ$/s; bias gia tốc kế 0{,}15 m/s$^2$; gió 3 m/s; lệch la bàn 2$^\circ$ & \Own. PX4: gió 1 m/s; bias gia tốc kế 0{,}2 m/s$^2$\\
+\bottomrule
+\end{longtable}
+
+\begin{giai}
+Chỉ có nhiễu quá trình gió là lấy đúng giá trị mặc định PX4. Các giá trị còn lại tôi đặt cho khớp với cảm biến mô phỏng (vì cảm biến mô phỏng ``sạch'' hơn bay thật, dùng nguyên mặc định PX4 sẽ làm bộ lọc quá dè dặt). Thử nghiệm sơ bộ cho thấy \textbf{cách chỉnh bộ lọc ảnh hưởng tới quãng đường bay mù nhiều hơn cả việc bay hình}; vì thế lưới cuối luôn chạy thêm một bộ chỉnh thứ hai (S0t, S1t), và mục~\ref{sec:open} đề nghị thêm bộ chỉnh thứ ba đúng mặc định PX4.
+\end{giai}

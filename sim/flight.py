@@ -14,14 +14,15 @@ import numpy as np
 from . import ai as ai_mod
 from . import observer, quad
 from .nav import EKF, IBA, IBG, IBM, IK, IMAG, IP, IV, IW, K_NOM, THETA, Sensors, att_error
-from .wind import Wind, dryden
+from .wind import SEEN_DAYS, Wind, dryden
 
 DT = 0.01                    # s, truth and control step
 ALT = 50.0                   # m
 V_LEAD = 8.0                 # m/s, speed of the normal mission before anything else
 T_LEAD = 625.0               # s, lead-in: 5000 m of straight flight with GNSS towards the boundary, once per wind case
 T_LEAD_END = 630.0           # s, wind time at which the lead-in ends (the same for every flight of a wind case)
-T_LEAD_TRAIN = 20.0          # s, lead-in of the AI training flights (the AI log starts after it, so it can be short)
+T_LEAD_TRAIN = 60.0          # s, lead-in of the AI training flights (the AI log starts after it; long enough for the
+                             # filter's attitude and gyro bias to settle)
 T_RUN = 30.0                 # s, run-in with GNSS after the pattern: turn to the entry heading, reach the entry speed
 A_RUN = 1.5                  # m/s^2, speed change during the run-in
 T_GNSS_MAX = 190.0           # s, longest time between the end of the lead-in and the boundary (pattern + run-in)
@@ -269,6 +270,7 @@ def configure(method, state, obs, truth, wind, models):
     S0t, S1t  baseline filter with the alternative tuning (larger wind process noise and drag measurement noise)
     S2      batch observer (classical competitor, not part of the proposed system)
     S4      baseline filter + AI module: AI report fused at hand-over and every 2 s in blind flight
+    S0a     the same AI on the vehicle that never turns back (no pattern): comparison arm, the AI is on before the boundary
     S4-hand AI at hand-over only    S4-blind AI in blind flight only    S4-rep AI report overwrites the filter states
     S4-1h   one head instead of 9 wind bands    S4-noins  AI without the integrated-accelerometer channels
     S1+w, S1+kb, S5  ORACLE: true wind / true drag coefficient and sensor biases / both."""
@@ -279,7 +281,7 @@ def configure(method, state, obs, truth, wind, models):
     if method == "S2":
         e.set_theta(obs["theta"], obs["P"])
         return e, None
-    if method.startswith("S4"):
+    if method.startswith("S4") or method == "S0a":
         var = method[3:]
         m = models[{"1h": "1h", "noins": "noins"}.get(var, "full")]
         if var != "blind":
@@ -331,7 +333,8 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
     T_C = pattern_time(spec["pattern"], spec["N_C"], spec["V_D"])        # S0 flies straight for this same time
     t_h = T_LEAD_END + T_C + T_RUN                                        # wind time of the boundary crossing
     base.update(T_C=T_C, case_id=case["id"], wind_kind=case["kind"], wind_set=case.get("set", "dryden"),
-                wind_day=case.get("day", ""), wind_start=info["wind_start"])
+                wind_day=case.get("day", ""), wind_start=info["wind_start"], intensity=case.get("intensity", ""),
+                wind_seen=int(case["kind"] == "measured" and case["day"] in SEEN_DAYS.get(case["set"], ())))
     w_h = wind.mean(t_h - 5, t_h + 5)[:2]
     w_pat = series[int((t_h - T_C) * 10): int(t_h * 10), :2]
     base.update(wind_speed=float(np.linalg.norm(w_pat.mean(0))), wind_sigma=float(np.sqrt(w_pat.var(0).sum())),
@@ -352,7 +355,7 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
             row[f"L{W}"], row[f"t{W}"], row[f"cens{W}"] = L, tb, cens
         rows.append(row)
 
-    straight = [m for m in methods if m in ("S0", "S0t")]                  # never turn back: straight on to the boundary
+    straight = [m for m in methods if m in ("S0", "S0t", "S0a")]                  # never turn back: straight on to the boundary
     if straight:
         st0 = gnss_phase("straight", T_C, spec["V_D"], truth, wind, copy.deepcopy(lead))
         for m in straight:
@@ -378,9 +381,9 @@ def training_sample(seed):
     wind = Wind(series)
     truth = Truth(rng, 1.0)
     n_c = int(rng.choice([1, 2, 3]))
-    pattern = str(rng.choice(["sweep", "circle"]))
+    pattern = str(rng.choice(["sweep", "circle", "straight"]))             # straight: for the no-pattern arm S0a
     V_D = float(rng.choice([5.0, 8.0, 11.0]))
-    T_C = pattern_time(pattern, n_c, V_D)
+    T_C = pattern_time("sweep" if pattern == "straight" else pattern, n_c, V_D)
     state = gnss_phase(pattern, T_C, V_D, truth, wind, lead_in(truth, wind, 1.0, T_lead=T_LEAD_TRAIN))
     ekf, rec = state["ekf"].copy(), state["rec"]
     ekf.t = state["t_h"]

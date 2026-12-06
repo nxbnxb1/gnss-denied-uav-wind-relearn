@@ -12,6 +12,10 @@ FS = 10                      # Hz, common sampling rate of all wind series used 
 MISSING = -32768
 SEED = 20261206
 N_DEV = 3                    # development days per measured data set; the remaining days are test days
+# Days that were used in the trial grids of 2026-12-06 (design decisions were taken after looking at them).
+# Fixed by name so that downloading more days later cannot move a seen day into the unseen group.
+SEEN_DAYS = {"hartheim": ("2025-05-12", "2025-05-23", "2025-05-31"), "motus": ("2018-11-02", "2018-11-13", "2018-11-18"),
+             "piano": ("2017-09-07",)}
 
 
 def dryden(rng, T, mean_speed, direction, intensity=1.0, alt=50.0, v_ref=None):
@@ -61,6 +65,8 @@ class Measured:
         """split = 'dev' or 'test'. The split is a fixed-seed shuffle of the usable days, made before any result exists."""
         ok = [f.stem for f in sorted((self.root / name).glob("*.npz")) if self._valid_fraction(name, f.stem) > 0.5]
         random.Random(f"{SEED}-split-{name}").shuffle(ok)
+        if split == "all":
+            return sorted(ok)
         return sorted(ok[:N_DEV]) if split == "dev" else sorted(ok[N_DEV:])
 
     def _load(self, name, day):

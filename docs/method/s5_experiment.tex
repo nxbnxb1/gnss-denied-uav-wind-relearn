@@ -1,0 +1,73 @@
+\section{Thiết kế thí nghiệm}
+
+\subsection{Các phương án được so}\label{sec:methods}
+\begin{longtable}{@{}p{1.5cm}p{9.3cm}p{4.2cm}@{}}
+\toprule Mã & Nội dung & Vai trò\\\midrule\endhead
+S0 & Bay thẳng vào, bộ lọc nền & mốc so sánh chính\\
+S1 & Bay hình rồi vào, bộ lọc nền & kiểm phần đề xuất 1\\
+\textbf{S4} & Bay hình rồi vào, bộ lọc nền + AI & \textbf{phương án đề xuất đầy đủ}\\
+S0a & Bay thẳng vào, bộ lọc nền + AI (AI bật trước ranh giới, không bay hình) & tách công của AI khỏi công của hình bay\\
+S0t, S1t & Như S0, S1 với bộ chỉnh thay thế & độ nhạy theo cách chỉnh bộ lọc\\
+S2 & Bay hình; ước lượng gió, $k$, bias bằng bình phương tối thiểu phi tuyến Gauss--Newton trên cả đoạn bay hình rồi nạp vào bộ lọc & đối thủ cổ điển (phương pháp \Std{}, kiểu \cite{hattenberger2022})\\
+S1+w & Bay hình; bộ lọc được cho biết \emph{gió thật} suốt chặng mù & trần lý thuyết của ``biết gió''\\
+S5 & Được cho biết gió thật, $k$ thật, bias thật & trần trên, kiểm tra mô phỏng\\\midrule
+\multicolumn{3}{@{}l}{\emph{Biến thể tách thành phần (chỉ ở ô: sweep, 3 vòng, $V_D=8$ m/s)}}\\
+S4-hand & AI chỉ báo một lần lúc cắt ranh giới & công của phần ``lúc bàn giao''\\
+S4-blind & AI chỉ báo trong lúc bay mù & công của phần ``trong bay mù''\\
+S4-rep & Báo cáo AI ghi đè trạng thái bộ lọc & hợp nhất hay ghi đè\\
+S4-1h & AI một đầu thay vì 9 dải gió & công của chia dải\\
+S4-noins & AI không có kênh tích phân gia tốc kế & công của kênh 10--11\\
+S1k & Bộ lọc nền tự ước lượng $k$ trực tuyến ($\sigma$ ban đầu 30\,\%) & có cần AI để học $k$ không\\
+S1+kb & Được cho biết $k$ và mọi bias thật (gió thì không) & trần của ``biết $k$, bias''\\
+\bottomrule
+\end{longtable}
+
+\subsection{Bảo đảm quan hệ nhân quả}\label{sec:causal}
+Mục tiêu: khi báo ``A hơn B x\,\%'', khác biệt đó \emph{chỉ} do thứ đang được so, không do may rủi hay do thiết lập lệch nhau.
+
+\begin{longtable}{@{}p{0.5cm}p{6.4cm}p{8.1cm}@{}}
+\toprule & Biện pháp & Loại trừ được lời giải thích nào\\\midrule\endhead
+1 & \textbf{Cùng số ngẫu nhiên}: mọi phương án của một chuyến bay tách ra từ \emph{bản sao} của cùng một trạng thái: cùng đoạn gió, cùng máy bay, cùng bias, cùng chuỗi nhiễu cảm biến (kỹ thuật \Std{} ``common random numbers'' \cite{law2015}) & ``A gặp gió dễ hơn B''\\
+2 & \textbf{Chạy đà dùng chung}: mỗi điều kiện gió bay 5000 m một lần; mọi nhánh bắt đầu từ bản sao trạng thái cuối & ``bộ lọc của A khởi động may hơn''\\
+3 & \textbf{Cùng thời điểm cắt ranh giới}: nhánh bay thẳng bay thêm đúng $T_C+30$ s & ``A vào lúc gió khác B''\\
+4 & \textbf{Cùng điều kiện vào}: mọi nhánh cắt ranh giới khi đang bay thẳng đúng hướng $\psi_d$, đúng tốc độ $V_D$, sau 30 s lấy đà có GNSS & ``B vào khi đang rẽ nên thiệt''\\
+5 & \textbf{Thay đổi từng thứ một}: S1 so S0 chỉ khác hình bay; S4 so S1 chỉ khác AI; S0a so S0 chỉ khác AI; mỗi biến thể S4-x chỉ khác S4 một thành phần & không biết công thuộc về phần nào\\
+6 & \textbf{AI không thấy đáp án}: đầu vào chỉ có số đo cảm biến; gió thật chỉ là nhãn huấn luyện & rò rỉ thông tin\\
+7 & \textbf{Thi đề lạ}: huấn luyện chỉ trên Dryden với hạt giống riêng (nhóm 977); lưới cuối dùng các ca Dryden chưa từng bay (mã từ 300000) và gió đo thật & AI ``thuộc đề''\\
+8 & \textbf{Ngày gió đã xem / chưa xem}: 7 ngày gió thật đã xuất hiện trong các lần chạy thử (khi tôi còn sửa thiết kế) được đánh dấu theo tên; kết quả báo riêng cho các ngày \emph{chưa từng xem} & thiết kế bị chỉnh theo dữ liệu kiểm tra\\
+9 & \textbf{Thống kê theo cặp, theo cụm} (mục~\ref{sec:stats}) & khác biệt do ngẫu nhiên; đếm trùng các chuyến cùng gió\\
+10 & \textbf{Kiểm tra trần}: S5 (biết hết) phải đi xa nhất; nếu không thì mô phỏng sai & lỗi lập trình\\
+11 & \textbf{Kiểm tra khói trước khi chạy lớn}: chạy hai lần phải ra y hệt; S5 không kém S1; với cảm biến gần lý tưởng sai số phải nhỏ & lỗi không tất định, lỗi mô hình\\
+12 & \textbf{Đóng băng bộ gió}: một gói gió duy nhất phát cho mọi phần của lưới & các phần thấy dữ liệu khác nhau\\
+13 & \textbf{Ghi lại nguyên nhân trung gian}: mỗi chuyến lưu sai số gió, $k$, bias, nghiêng, hướng tại ranh giới và mức gió đổi sau 60 s & biết \emph{vì sao} hơn/kém, không chỉ hơn/kém bao nhiêu\\
+\bottomrule
+\end{longtable}
+
+\begin{giai}
+Biện pháp 5 và 13 là hai thứ biến ``có tương quan'' thành ``có nguyên nhân''. Ví dụ muốn nói ``bay hình giúp vì biết gió chuẩn hơn'' thì phải thấy đủ chuỗi: (a) S1 có sai số gió tại ranh giới nhỏ hơn S0; (b) S1 đi xa hơn S0; (c) S1+w (cho biết gió thật) đi xa hơn nữa. Thiếu một mắt là không được kết luận. Lần chạy thử đã cho thấy chính xác tình huống này: (a) đúng, (c) đúng, nhưng (b) không xảy ra (mục~\ref{sec:status}).
+
+\textbf{Một điểm chưa đạt:} phép thử ``giả dược'' (so hai nhóm đáng lẽ giống hệt nhau để đo mức nhiễu của chính phép so) hiện chưa có nhóm nào; đây là việc còn mở.
+\end{giai}
+
+\subsection{Lưới cuối}
+\begin{center}\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule Yếu tố & Mức\\\midrule
+Điều kiện gió Dryden & gió trung bình 2, 4, 6, 8, 10 m/s $\times$ cường độ 0{,}5; 1; 2 $\times$ 6 hạt giống = \textbf{90 ca}\\
+Điều kiện gió đo thật & mọi ngày hợp lệ (hiện 11 ngày) $\times$ 24 đoạn bắt đầu ngẫu nhiên = \textbf{264 ca}\\
+Hình bay & sweep, circle\\
+Số vòng $N_C$ & 1, 3\\
+Tốc độ bay mù $V_D$ & 5, 8, 11 m/s\\
+Mức sai số cảm biến & 1 (toàn bộ); 0{,}1 và 0{,}01 chỉ ở nhánh sweep, 3 vòng\\
+Phương án mỗi chuyến & 9 phương án chính; thêm 7 biến thể ở ô sweep, 3 vòng, 8 m/s\\\midrule
+Tổng & 354 điều kiện gió $\times$ 18 chuyến = \textbf{6\,372 chuyến}, khoảng 60 nghìn chặng bay mù\\
+\bottomrule\end{tabularx}\end{center}
+Mọi mức trong bảng là \Own. Dải tốc độ 5--11 m/s nằm trong khả năng của khung máy ($\le$14{,}7 m/s); mức gió tới 10 m/s phủ dải gió của ba bộ số liệu thật.
+
+\subsection{Thống kê}\label{sec:stats}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+\item Với hai phương án A, B trên \emph{cùng một chuyến}, lấy $r=\ln(L_A/L_B)$. Báo \textbf{trung vị} của $r$ đổi ra phần trăm. \Own{} (dùng tỉ số vì quãng đường thay đổi hàng chục lần giữa các điều kiện gió).
+\item Khoảng tin cậy 90\,\% bằng \textbf{bootstrap theo cụm} \cite{efron1979,davison1997}: lấy mẫu lại theo \emph{điều kiện gió} (các chuyến cùng gió không độc lập), 2000 lần. \Std.
+\item Phán quyết \Own: ``có lợi'' nếu cả khoảng nằm trên 0; ``có hại'' nếu cả khoảng nằm dưới 0; ``không đáng kể'' nếu cả khoảng nằm trong $\pm5\,\%$; còn lại là ``chưa rõ''.
+\item Báo riêng theo: Dryden / gió thật; ngày đã xem / chưa xem; mức gió ($<3$, 3--6, $\ge6$ m/s); $V_D$; hình; số vòng; mức sai số cảm biến; $W=100$ và 200 m. Số chuyến bị cắt ở 240 s được ghi kèm.
+\item So sánh chính được định trước: \textbf{S4 so S0}. Các so sánh khác là phụ, dùng để giải thích.
+\end{itemize}

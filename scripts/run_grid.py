@@ -21,8 +21,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 from sim import flight
 from sim.wind import Measured
 
-BASE = ["S0", "S1", "S0t", "S1t", "S2", "S4", "S5"]
-ABLATION = ["S1k", "S4-hand", "S4-blind", "S4-rep", "S4-1h", "S4-noins", "S1+w", "S1+kb"]
+BASE = ["S0", "S1", "S0t", "S1t", "S2", "S4", "S1+w", "S5"]
+ABLATION = ["S1k", "S4-hand", "S4-blind", "S4-rep", "S4-1h", "S4-noins", "S1+kb"]
 GRIDS = {
     # name: patterns, completed pattern cycles, blind speeds, sensor scales, Dryden (means, seeds), measured (split, starts per day)
     "small": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0],
@@ -32,6 +32,18 @@ GRIDS = {
     "noai": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0],
                  dryden=([2.0, 5.0, 8.0], 15), measured=("dev", 8),
                  base=["S0", "S1", "S0t", "S1t", "S2", "S1k", "S1+w", "S1+kb", "S5"]),
+    # final grid (docs/GRID_PLAN.md section 7): new Dryden cases, every usable measured day
+    "final": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0, 0.1, 0.01],
+                  scale_arm=dict(patterns=["sweep"], N_C=[3]),
+                  dryden=([2.0, 4.0, 6.0, 8.0, 10.0], 6), intensity=[0.5, 1.0, 2.0], id_base=300000,
+                  measured=("all", 24),
+                  base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"],
+                  ablation=dict(patterns=["sweep"], N_C=[3], V_D=[8.0])),
+    # two flights with every method of the final grid: end-to-end check of the pipeline and of the report
+    "check": dict(patterns=["sweep"], N_C=[3], V_D=[8.0], scale=[1.0, 0.1], scale_arm=dict(patterns=["sweep"], N_C=[3]),
+                  dryden=([5.0], 1), id_base=900000, measured=("all", 0),
+                  base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"],
+                  ablation=dict(patterns=["sweep"], N_C=[3], V_D=[8.0])),
 }
 
 
@@ -39,14 +51,17 @@ def wind_cases(g, measured):
     """Wind cases with stable integer ids. A case fixes the wind segment and every per-flight random draw."""
     cases = []
     means, n_seed = g["dryden"]
+    base = g.get("id_base", 100000)                              # the final grid uses Dryden cases never flown before
     for i, m in enumerate(means):
-        for s in range(n_seed):
-            cases.append({"kind": "dryden", "mean": m, "intensity": 1.0, "id": 100000 + 1000 * i + s})
+        for j, inten in enumerate(g.get("intensity", [1.0])):
+            for s in range(n_seed):
+                cases.append({"kind": "dryden", "mean": m, "intensity": inten, "id": base + 1000 * i + 100 * j + s})
     split, n_start = g["measured"]
     for si, name in enumerate(measured.sets()):
         for di, day in enumerate(measured.days(name, split)):
             for s in range(n_start):
-                cases.append({"kind": "measured", "set": name, "day": day, "id": 200000 + 10000 * si + 100 * di + s})
+                cases.append({"kind": "measured", "set": name, "day": day,
+                              "id": base + 100000 + 10000 * si + 100 * di + s})
     return cases
 
 
@@ -54,8 +69,11 @@ def plan(grid, measured):
     g = GRIDS[grid]
     ab = g.get("ablation", {})
     specs = []
+    arm = g.get("scale_arm")                                     # other sensor scales only for part of the design
     for case, pattern, N_C, V_D, scale in itertools.product(wind_cases(g, measured), g["patterns"], g["N_C"], g["V_D"], g["scale"]):
-        extra = ab and pattern in ab["patterns"] and N_C in ab["N_C"] and V_D in ab["V_D"]
+        if scale != 1.0 and arm and not (pattern in arm["patterns"] and N_C in arm["N_C"]):
+            continue
+        extra = ab and scale == 1.0 and pattern in ab["patterns"] and N_C in ab["N_C"] and V_D in ab["V_D"]
         specs.append(dict(case=case, pattern=pattern, N_C=N_C, V_D=V_D, scale=scale, methods=g.get("base", BASE) + (ABLATION if extra else [])))
     for i, s in enumerate(specs):
         s["flight_id"] = i

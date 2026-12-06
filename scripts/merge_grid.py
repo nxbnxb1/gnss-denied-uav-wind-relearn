@@ -14,7 +14,10 @@ from collections import defaultdict
 
 import numpy as np
 
-COMPARE = [("S1", "S0", "pattern flight vs straight on (baseline filter)"),
+COMPARE = [("S4", "S0", "PROPOSED (turn back, pattern, AI) vs straight on"),
+           ("S1", "S0", "pattern flight vs straight on (baseline filter)"),
+           ("S0a", "S0", "AI without pattern vs straight on"),
+           ("S4", "S0a", "pattern + AI vs AI without pattern"),
            ("S1t", "S0t", "pattern flight vs straight on (baseline filter, alternative tuning)"),
            ("S0t", "S0", "alternative tuning vs default tuning, straight on"),
            ("S1t", "S1", "alternative tuning vs default tuning, after pattern"),
@@ -98,6 +101,8 @@ if __name__ == "__main__":
     rows = load(a.folder)
     errs = [r for r in rows if r["method"] == "ERROR"]
     rows = [r for r in rows if r["method"] != "ERROR"]
+    all_rows = rows
+    rows = [r for r in rows if float(r["scale"]) == 1.0]          # main tables: nominal sensor errors
     by_flight = defaultdict(dict)
     for r in rows:
         by_flight[r["flight_id"]][r["method"]] = r
@@ -139,7 +144,7 @@ if __name__ == "__main__":
     for key, name in (("L100", "W = 100 m"), ("L200", "W = 200 m")):
         P(f"## 2. Blind distance, {name}\n")
         P("| Method | Median [m] | 25 % | 75 % | Flights | Median wind error at the boundary [m/s] | k error | accel-bias error [m/s²] | tilt error [deg] | heading error [deg] |\n|---|---|---|---|---|---|---|---|---|---|")
-        for m in ["S0", "S1", "S0t", "S1t", "S2", "S4", "S5"]:
+        for m in ["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S5"]:
             v = np.array([float(r[key]) for r in rows if r["method"] == m])
             if len(v):
                 e = [np.median([float(r[k]) for r in rows if r["method"] == m]) for k in ("err_w", "err_k", "err_b", "err_tilt", "err_yaw")]
@@ -149,24 +154,42 @@ if __name__ == "__main__":
         for kind in ("measured", "dryden"):
             P(f"\nPaired comparisons, {kind} wind only:\n")
             P("\n".join(table(by_flight, COMPARE, key, lambda r, kind=kind: r["wind_kind"] == kind)))
+        if any(r.get("wind_seen") == "0" and r["wind_kind"] == "measured" for r in rows):
+            P("\nPaired comparisons, measured wind, only days never used in a trial grid:\n")
+            P("\n".join(table(by_flight, COMPARE, key, lambda r: r["wind_kind"] == "measured" and r.get("wind_seen") == "0")))
         P("")
 
     P("## 3. Factors (median blind distance [m], W = 100 m)\n")
     for fac in ("pattern", "N_C", "V_D", "wind_set"):
         levels = sorted({r[fac] for r in rows})
         P(f"| Method | " + " | ".join(f"{fac}={l}" for l in levels) + " |\n|" + "---|" * (len(levels) + 1))
-        for m in ["S0", "S1", "S0t", "S1t", "S2", "S4", "S5"]:
+        for m in ["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S5"]:
             P(f"| {m} | " + " | ".join(f"{np.median([float(r['L100']) for r in rows if r['method'] == m and r[fac] == l] or [np.nan]):.0f}" for l in levels) + " |")
         P("")
     P("Wind speed class (mean wind during the pattern):\n")
     P("| Method | < 3 m/s | 3–6 m/s | ≥ 6 m/s |\n|---|---|---|---|")
-    for m in ["S0", "S1", "S0t", "S1t", "S2", "S4", "S5"]:
+    for m in ["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S5"]:
         cells = []
         for lo, hi in ((0, 3), (3, 6), (6, 99)):
             v = [float(r["L100"]) for r in rows if r["method"] == m and lo <= float(r["wind_speed"]) < hi]
             cells.append(f"{np.median(v):.0f} (n={len(v)})" if v else "–")
         P(f"| {m} | " + " | ".join(cells) + " |")
 
+    scales = sorted({float(r["scale"]) for r in all_rows}, reverse=True)
+    if len(scales) > 1:
+        P("\n## 3b. Sensor error scale (sweep pattern, 3 cycles; W = 100 m)\n")
+        P("| Sensor errors | " + " | ".join(f"{m} median [m]" for m in ("S0", "S1", "S0a", "S4", "S5")) + " | S1 vs S0 | S4 vs S0 | S4 vs S1 |\n|" + "---|" * 9)
+        for sc in scales:
+            sub = defaultdict(dict)
+            for r in all_rows:
+                if float(r["scale"]) == sc and r["pattern"] == "sweep" and r["N_C"] == "3":
+                    sub[r["flight_id"]][r["method"]] = r
+            med = [np.median([float(fl[m]["L100"]) for fl in sub.values() if m in fl] or [np.nan]) for m in ("S0", "S1", "S0a", "S4", "S5")]
+            cmp = []
+            for a_, b_ in (("S1", "S0"), ("S4", "S0"), ("S4", "S1")):
+                rb = boot(*paired(sub, a_, b_, "L100"))
+                cmp.append("–" if rb is None else f"{pct(rb[0])} ({pct(rb[1])} … {pct(rb[2])})")
+            P(f"| ×{sc:g} | " + " | ".join(f"{v:.0f}" for v in med) + " | " + " | ".join(cmp) + " |")
     P("\n## 4. Component study (sweep pattern, 3 cycles; W = 100 m)\n")
     P("\n".join(table(by_flight, ABL, "L100")))
     P("\nSame, W = 200 m:\n")

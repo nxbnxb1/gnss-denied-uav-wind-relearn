@@ -1,0 +1,69 @@
+\section{Phần đề xuất}\label{sec:proposed}
+
+\begin{dexuat}
+Đề xuất gồm \textbf{hai phần tách rời, được kiểm chứng riêng}:
+\begin{enumerate}[leftmargin=1.4em,itemsep=1pt]
+\item \textbf{Quy trình bay}: khi gặp ranh giới mất GNSS, không bay thẳng vào mà nán lại bên ngoài bay $N_C$ vòng hình để bộ lọc học lại gió, hệ số cản, bias; rồi ``lấy đà'' 30~s và bay thẳng vào.
+\item \textbf{Mô-đun AI nhỏ} làm ``cảm biến ảo'': đọc nhật ký cảm biến thô, báo cho bộ lọc nền ước lượng gió, hệ số cản, bias gia tốc kế \emph{kèm độ tin cậy}; bộ lọc nền hợp nhất báo cáo đó như một phép đo. AI \textbf{tắt trong bay thường}, chỉ bật sau khi mất GNSS và quay ra.
+\end{enumerate}
+Bộ lọc nền (mục~\ref{sec:filter}) giữ nguyên; đề xuất là phần \emph{mở rộng} đặt lên trên nó.
+\end{dexuat}
+
+\subsection{Mô-đun AI: đầu vào}
+\Prop{} Đầu vào là \textbf{nhật ký cảm biến 5 Hz} tính từ lúc bắt đầu bay hình (hoặc lúc bắt đầu đoạn bay thẳng tương ứng) cho đến hiện tại, 11 kênh mỗi dòng:
+\begin{center}\begin{tabular}{@{}cll@{}}
+\toprule Kênh & Nội dung & Chuẩn hóa\\\midrule
+1--2 & lực riêng trục thân $x,y$ từ gia tốc kế (trung bình 0{,}2 s) & chia 5 m/s$^2$\\
+3--4 & $\sin\psi$, $\cos\psi$ của hướng mũi & --\\
+5--6 & hai phần tử $R_{31},R_{32}$ của ma trận tư thế (độ nghiêng) & --\\
+7--8 & vận tốc GNSS Bắc, Đông (bằng 0 khi không có GNSS) & chia 10 m/s\\
+9 & cờ ``có GNSS'' (1 hoặc 0) & --\\
+10--11 & tích phân thô của gia tốc kế đã xoay về NED (không trừ bias) & chia 10 m/s\\
+\bottomrule\end{tabular}\end{center}
+Thêm hai số vô hướng: thời gian đã bay mù chia 150~s, và độ dài đoạn có GNSS trong nhật ký chia 150~s.
+
+Tư thế ở kênh 3--6 lấy từ bộ lọc nền (chính nó cũng suy ra từ con quay, gia tốc kế, la bàn). \textbf{Gió thật, hệ số cản thật, bias thật không bao giờ là đầu vào} --- chúng chỉ là nhãn lúc huấn luyện. Ước lượng gió của bộ lọc nền cũng \emph{không} đưa vào AI.
+
+\subsection{Mô-đun AI: kiến trúc}
+\begin{figure}[h]\centering
+\includegraphics[width=0.95\textwidth]{../figures/ai_architecture.pdf}
+\caption{Kiến trúc mô-đun AI (hình vẽ từ mã \texttt{sim/ai.py}).}
+\end{figure}
+\begin{center}\begin{tabularx}{\textwidth}{@{}p{2.5cm}Xp{4.3cm}@{}}
+\toprule Khối & Chi tiết & Nhãn\\\midrule
+Thân & 3 lớp tích chập 1 chiều theo thời gian: $11\!\to\!16$ (cửa sổ 7, bước 2), $16\!\to\!24$ (5, 2), $24\!\to\!32$ (5, 2), hàm kích hoạt ReLU & \Std{} mạng tích chập 1 chiều; cấu hình \Own\\
+Gộp đặc trưng & trung bình + cực đại trên toàn chuỗi + trung bình 16 bước cuối ($\approx$26 s gần nhất) $=96$ số, ghép 2 số vô hướng $\Rightarrow$ 98 & \Own\\
+Đầu ``gió thô'' & tuyến tính $98\!\to\!2$: ước lượng nhanh véc-tơ gió, chỉ để chọn dải & \Prop\\
+9 đầu theo dải gió & mỗi đầu $98\!\to\!32\!\to\!12$, phụ trách một dải tốc độ gió tâm $c_j=1,\dots,9$ m/s; kết quả là trung bình có trọng số $\max(0,\,1-|\hat W-c_j|)$ của hai dải kề nhau & \Prop{}; ý tưởng ``hỗn hợp chuyên gia'' là \Std{} \cite{jacobs1991}\\
+Đầu ra & 6 giá trị trung bình + 6 độ lệch chuẩn $\sigma$: gió Bắc, Đông; $k_x,k_y$; bias gia tốc kế $x,y$ & \Std{} dạng hồi quy có phương sai \cite{nix1994}\\
+\bottomrule\end{tabularx}\end{center}
+Số tham số: 39\,338 (bản 1 đầu: 10\,826). Thang đầu ra: gió 5 m/s; $k$ 15\,\% giá trị danh định; bias 0{,}1 m/s$^2$. $\ln\sigma$ bị chặn trong $[-4;\,1{,}5]$ \Own.
+
+\begin{giai}
+\textbf{Vì sao chia 9 dải gió?} Dấu vết của gió 2 m/s và gió 9 m/s trên cảm biến rất khác nhau; để một đầu ra duy nhất lo mọi mức gió thì nó học kiểu ``trung bình''. Mỗi dải có một ``chuyên gia'' riêng, và mạng tự chọn dải bằng ước lượng thô của chính nó (không dùng gió thật). Lưới thí nghiệm có biến thể một đầu (S4-1h) để kiểm xem chia dải có thực sự giúp không.
+
+\textbf{Vì sao có kênh 10--11?} Khi bay mù không còn vận tốc GNSS. Tích phân gia tốc kế cho một ``vận tốc quán tính thô''; so nó với vận tốc suy ra từ lực cản là manh mối duy nhất về việc gió đang đổi. Biến thể S4-noins bỏ hai kênh này để kiểm.
+\end{giai}
+
+\subsection{Mô-đun AI: huấn luyện}
+\begin{center}\begin{tabularx}{\textwidth}{@{}p{2.2cm}Xp{3.6cm}@{}}
+\toprule Hạng mục & Giá trị & Nhãn\\\midrule
+Dữ liệu & 10\,000 chuyến mô phỏng, \textbf{chỉ gió Dryden}: gió trung bình $U(0,10)$ m/s, cường độ $U(0{,}5;\,2)$; hình ngẫu nhiên trong \{sweep, circle, bay thẳng\}; $N_C\in\{1,2,3\}$; $V_D\in\{5,8,11\}$; sai số cảm biến mức 1; chạy đà 60 s & \Own\\
+Nhãn & gió thật trung bình trong $\pm2$ s quanh 8 thời điểm bay mù: 0, 10, 20, 40, 60, 90, 120, 150 s; $k$ thật; bias thật & \Own\\
+Hàm mất mát & $-\ln$ hàm hợp lý Gauss: $\sum_i\bigl[\tfrac12((y_i-\mu_i)/\sigma_i)^2+\ln\sigma_i\bigr]$, cộng $0{,}5\times$ sai số bình phương của đầu gió thô & \Std{} \cite{nix1994}; hệ số 0{,}5 \Own\\
+Tối ưu & Adam \cite{kingma2015}, tốc độ học $2\times10^{-3}$ giảm theo cosin \cite{loshchilov2017}, 30 vòng, lô 64 chuyến, mỗi lô 3 thời điểm bay mù ngẫu nhiên, cắt gradient ở 5 & thuật toán \Std; giá trị \Own\\
+Chia dữ liệu & 90\,\% huấn luyện, 10\,\% kiểm định (theo thứ tự hạt giống, cố định); giữ bộ trọng số tốt nhất trên tập kiểm định & \Std{} dừng sớm\\
+Ba mạng & đầy đủ; một đầu; không có kênh 10--11. Thêm đường cong học 25/50/100\,\% dữ liệu & \Own\\
+\bottomrule\end{tabularx}\end{center}
+
+\subsection{Ghép AI vào bộ lọc}
+\Prop{} Báo cáo của AI $(\boldsymbol\mu,\boldsymbol\sigma)$ được bộ lọc nền \textbf{hợp nhất như một phép đo trực tiếp} của các trạng thái tương ứng, với phương sai do chính AI nêu:
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt]
+\item \textbf{Lúc cắt ranh giới}: hợp nhất cả 6 giá trị (gió, $k$, bias) với phương sai $\sigma^2$. Để bộ lọc nhận được báo cáo về $k$, phương sai của $k$ được mở ra bằng $(15\,\%/\sqrt3)^2$ (độ lệch chuẩn của phân bố đều $\pm15\,\%$).
+\item \textbf{Trong lúc bay mù}: cứ 2~s hợp nhất \emph{riêng gió} với phương sai $10\,\sigma^2$. Hệ số 10 \Own{} là để bù việc các báo cáo liên tiếp dùng gần như cùng một dữ liệu (cửa sổ $\approx$20 s, báo cáo mỗi 2 s) nên không độc lập.
+\end{itemize}
+Nếu AI không chắc, nó nêu $\sigma$ lớn và bộ lọc gần như bỏ qua nó: đây là cơ chế an toàn. Biến thể S4-rep (ghi đè thẳng lên trạng thái bộ lọc) dùng để kiểm xem ``hợp nhất có trọng số'' có hơn ``ghi đè'' hay không.
+
+\begin{giai}
+Cách làm ``mạng nơ-ron hỗ trợ bộ lọc Kalman'' đã có nhiều dạng, ví dụ KalmanNet học luôn hệ số khuếch đại Kalman \cite{revach2022}, hay bộ lọc Kalman có AI hỗ trợ cho gió trong \cite{cellini2026}. Điểm riêng ở đây: AI \emph{không} thay bộ lọc và không đụng vào hệ số khuếch đại; nó chỉ là một cảm biến ảo có nêu độ tin cậy, tắt trong bay thường. Nhờ vậy khi AI tắt, hệ thống đúng bằng bộ lọc chuẩn.
+\end{giai}

@@ -1,0 +1,153 @@
+name: grid-final
+# Final grid (docs/GRID_PLAN.md section 7): AI training on Dryden wind, then the full pipeline on 20 parallel
+# shards, then one merged report. The measured wind is frozen in one snapshot so every shard plans the same flights.
+on:
+  workflow_dispatch:
+    inputs:
+      n_train:
+        description: Number of Dryden training flights
+        default: "10000"
+      budget_min:
+        description: Time budget per flight shard [min]
+        default: "200"
+permissions:
+  contents: read
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy
+      - run: python scripts/check_config.py
+      - run: python scripts/run_grid.py --smoke
+  wind:
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/motus
+          key: wind-v2-motus-none
+          restore-keys: wind-v2-motus-
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/piano
+          key: wind-v2-piano-none
+          restore-keys: wind-v2-piano-
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/hartheim
+          key: wind-v2-hartheim-none
+          restore-keys: wind-v2-hartheim-
+      - run: mkdir -p data/wind && ls -R data/wind | head -60
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wind
+          path: data/wind/
+          retention-days: 30
+  gen:
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy
+      - run: python scripts/gen_train.py --n ${{ inputs.n_train }} --shard ${{ matrix.shard }} --of 20 --out train/shard_${{ matrix.shard }}.npz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: train-${{ matrix.shard }}
+          path: train/
+          retention-days: 7
+  train:
+    needs: gen
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy && pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: train-*
+          path: train
+          merge-multiple: true
+      - run: python scripts/train_ai.py --data train --out models --epochs 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: models
+          path: models/
+          retention-days: 30
+  fly:
+    needs: [train, wind]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy && pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/download-artifact@v4
+        with:
+          name: wind
+          path: data/wind
+      - uses: actions/download-artifact@v4
+        with:
+          name: models
+          path: models
+      - run: python scripts/run_grid.py --grid final --shard ${{ matrix.shard }} --of 20 --models models --wind data/wind --out results/part_${{ matrix.shard }}.csv --budget-min ${{ inputs.budget_min }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.shard }}
+          path: results/
+          retention-days: 30
+  merge:
+    needs: fly
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: models
+          path: models
+      - run: |
+          python scripts/merge_grid.py results --train models/train_report.json | tee report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report
+          path: |
+            report.md
+            results/
+          retention-days: 90

@@ -1,0 +1,45 @@
+% Method and implementation plan. Build: tectonic method.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,longtable,array,tabularx}
+\usepackage{xcolor,graphicx,enumitem,caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[most]{tcolorbox}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=teal!60!black,urlcolor=blue!50!black]{hyperref}
+\definecolor{cstd}{HTML}{1F6FB2}
+\definecolor{cown}{HTML}{C7791A}
+\definecolor{cprop}{HTML}{B03060}
+\newcommand{\Std}{\textcolor{cstd}{\textbf{[Chuẩn]}}}
+\newcommand{\Own}{\textcolor{cown}{\textbf{[Tự chọn]}}}
+\newcommand{\Prop}{\textcolor{cprop}{\textbf{[Đề xuất]}}}
+\newtcolorbox{giai}{colback=gray!6,colframe=gray!45,boxrule=0.4pt,left=4pt,right=4pt,top=3pt,bottom=3pt,breakable,
+  title={Dẫn giải},fonttitle=\bfseries\small,coltitle=black,colbacktitle=gray!18}
+\newtcolorbox{dexuat}{colback=cprop!4,colframe=cprop!70,boxrule=0.5pt,left=4pt,right=4pt,top=3pt,bottom=3pt,breakable,
+  title={Phần đề xuất của nghiên cứu này},fonttitle=\bfseries\small}
+\setlength{\parskip}{4pt}\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.18}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\figurename}{Hình}\renewcommand{\tablename}{Bảng}
+\renewcommand{\contentsname}{Mục lục}\renewcommand{\refname}{Tài liệu tham khảo}
+\newcommand{\R}{\mathbf{R}}\newcommand{\vv}{\mathbf{v}}\newcommand{\pp}{\mathbf{p}}\newcommand{\ww}{\mathbf{w}}
+\newcommand{\bb}{\mathbf{b}}\newcommand{\uu}{\mathbf{u}}\newcommand{\aaa}{\mathbf{a}}
+\title{\textbf{Máy bay bốn cánh quạt mất GNSS: quay ra, bay hình để học lại gió, rồi bay mù vào vùng mất tín hiệu}\\[4pt]
+\large Phương pháp, tham số và kế hoạch triển khai}
+\author{Nguyễn Xuân Bách}
+\date{Bản ngày 6/12/2026 --- mã nguồn: \texttt{github.com/nxbnxb1/gnss-denied-uav-wind-relearn}}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+\input{s1_problem}
+\input{s2_models}
+\input{s3_filter}
+\input{s4_proposed}
+\input{s5_experiment}
+\input{s6_plan}
+\input{refs}
+\end{document}

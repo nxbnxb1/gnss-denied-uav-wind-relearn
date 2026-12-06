@@ -95,7 +95,8 @@ class EKF:
         self.r_drag = R_DRAG
         self.wind_truth = None                 # oracle only: callable giving the true wind
         self.t = 0.0
-        self.Q = np.concatenate([np.full(3, 2e-4 ** 2), np.full(3, 0.05 ** 2), np.zeros(3), np.full(3, 1e-5 ** 2),
+        # velocity: 0.015 m/s/sqrt(s) = the accelerometer sample noise (0.10 m/s^2 per 0.02 s sample), not inflated
+        self.Q = np.concatenate([np.full(3, 2e-4 ** 2), np.full(3, 0.015 ** 2), np.zeros(3), np.full(3, 1e-5 ** 2),
                                  np.full(3, 1e-3 ** 2), np.zeros(2), [1e-5 ** 2], np.zeros(2)])   # per second
 
     def predict(self, a_m, w_m, dt):

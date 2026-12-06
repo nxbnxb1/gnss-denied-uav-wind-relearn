@@ -1,0 +1,86 @@
+\section{Cách đọc tài liệu này}
+
+Mỗi thành phần, mỗi con số trong tài liệu đều được gắn một trong ba nhãn:
+
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt]
+\item \Std{} --- phương pháp hoặc con số \emph{đã có sẵn}, kèm nguồn trích (bài báo, tiêu chuẩn, datasheet, mã nguồn PX4).
+\item \Own{} --- do tôi \emph{tự đặt} để mô phỏng chạy được (giả định, lựa chọn thiết kế). Không có nguồn; khi viết bài phải nói rõ là giả định và phải có thử độ nhạy.
+\item \Prop{} --- phần \emph{mới, là đóng góp đề xuất} của nghiên cứu.
+\end{itemize}
+
+Sau mỗi mục có khung \emph{Dẫn giải} nói bằng lời thường: làm thế để làm gì, vì sao.
+Mọi giá trị trong các bảng tham số khớp với mã nguồn tại thời điểm viết; tên hằng số trong mã được ghi kèm để tra lại.
+
+\section{Bài toán}
+
+\subsection{Tình huống}
+Một máy bay bốn cánh quạt (quadrotor) đang bay nhiệm vụ thì đến một \textbf{ranh giới trong không gian}: bên này ranh giới còn GNSS (định vị vệ tinh), bên kia thì mất hẳn. Việc mất GNSS là \emph{theo vị trí}, không theo thời gian: cứ vượt qua ranh giới là mất, quay ra lại thì có lại.
+
+Khi không có GNSS, máy bay chỉ còn cảm biến quán tính (gia tốc kế, con quay), la bàn từ và khí áp kế. Vị trí phải tự suy ra bằng cách cộng dồn, nên sai số lớn dần. Ba thứ làm sai số lớn nhanh là: \textbf{gió} (không đo trực tiếp được), \textbf{hệ số cản} của thân máy bay (biết không chính xác) và \textbf{độ lệch cảm biến} (bias).
+
+\subsection{Câu hỏi nghiên cứu}
+\begin{dexuat}
+Trước khi bay vào vùng mất GNSS, nếu máy bay \textbf{nán lại bên ngoài, bay một hình} (đổi hướng, đổi tốc độ) để ước lượng lại gió, hệ số cản và độ lệch cảm biến, rồi mới bay thẳng vào, thì có \textbf{đi được xa hơn} trước khi lạc khỏi hành lang cho phép hay không? Và một \textbf{mô-đun AI nhỏ}, chỉ bật sau khi máy bay đã quay ra, có giúp thêm so với bộ lọc dẫn đường chuẩn hay không?
+\end{dexuat}
+
+\subsection{Thước đo}
+\Own{} Máy bay bay thẳng vào vùng mất GNSS theo hướng $\psi_d$ với tốc độ $V_D$, tự lái theo vị trí do chính bộ lọc ước lượng. \textbf{Quãng đường bay mù} $L_W$ là quãng đường thật đã đi dọc hướng $\psi_d$ tính từ ranh giới cho tới lúc \emph{sai số vị trí ngang} (khoảng cách giữa vị trí bộ lọc tin và vị trí thật) lần đầu vượt $W/2$. Dùng hai bề rộng hành lang $W=100$~m và $W=200$~m (mã: \texttt{HALF\_W = (50, 100)}). Mỗi chuyến mô phỏng tối đa $T_\text{blind}=240$~s bay mù; chuyến nào hết giờ mà vẫn trong hành lang thì ghi là ``bị cắt'' (censored) và được đếm riêng.
+
+\begin{giai}
+Thước đo này trả lời đúng câu hỏi thực tế: ``vào được sâu bao nhiêu mét mà vẫn biết mình ở đâu với sai số chấp nhận được''. Sai số trên chặng quay ra \emph{không} phải tiêu chí, vì chặng đó có GNSS. Ý tưởng dùng quãng đường/sai số trôi sau khi mất GNSS làm thước đo cũng được dùng trong \cite{gallo2021} (cánh bằng); định nghĩa cụ thể theo hành lang $W$ ở đây là của nghiên cứu này.
+\end{giai}
+
+\subsection{Điểm mới so với các bài đã đọc}
+Đã đọc toàn văn các bài gần nhất (danh sách ở cuối tài liệu; ghi chú chi tiết từng bài nằm trong tệp \texttt{docs/LITERATURE.md} của kho mã):
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt]
+\item Bay hình để ước lượng đồng thời gió, hệ số cản, bias: \cite{shastry2021,shastry2023,hattenberger2022,bramati2024} --- nhưng không có bước mất GNSS rồi bay vào, không đo bằng quãng đường bay mù.
+\item Mất GNSS rồi giữ gió ở giá trị cuối để bay mù: \cite{gallo2021} (cánh bằng, có ống Pitot) --- không quay ra, không bay hình.
+\item Nổi lên lấy GPS rồi dùng độ trôi để ước lượng dòng chảy cho chặng sau: \cite{lee2019,merckelbach2016} (tàu lượn dưới nước) --- cùng cơ chế ``lấy lại định vị rồi học môi trường'', nhưng không thiết kế hình bay và không phải máy bay.
+\end{itemize}
+\Prop{} Trong các bài đã đọc, chưa bài nào làm trọn vòng: mất GNSS $\rightarrow$ quay ra $\rightarrow$ bay hình để học lại gió, hệ số cản, bias $\rightarrow$ bay vào, đo bằng quãng đường bay mù, và so trực tiếp với phương án ``cứ bay thẳng vào''. Khi viết bài chỉ nên dùng câu ``theo hiểu biết của chúng tôi''.
+
+\section{Kịch bản một chuyến bay}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[x=0.95cm,y=1cm,>=Stealth,font=\small]
+\fill[blue!8] (0,0) rectangle (4.6,1.1); \fill[orange!14] (4.6,0) rectangle (8.2,1.1);
+\fill[green!12] (8.2,0) rectangle (11.0,1.1); \fill[red!10] (11.0,0) rectangle (16.0,1.1);
+\draw (0,0) rectangle (16.0,1.1);
+\foreach \x in {4.6,8.2}{\draw (\x,0)--(\x,1.1);}
+\draw[very thick,red!70!black] (11.0,-0.35)--(11.0,1.75);
+\node at (2.3,0.55) {\textbf{1. Chạy đà} thẳng};
+\node at (6.4,0.55) {\textbf{2. Bay hình} $N_C$ vòng};
+\node at (9.6,0.55) {\textbf{3. Vào hướng}};
+\node at (13.5,0.55) {\textbf{4. Bay mù} thẳng};
+\node[red!70!black] at (11.0,2.0) {ranh giới mất GNSS};
+\node[below] at (2.3,0) {5000 m, 625 s, 8 m/s}; \node[below] at (6.4,0) {$T_C$: 31--151 s};
+\node[below] at (9.6,0) {30 s}; \node[below] at (13.5,0) {tối đa 240 s, tốc độ $V_D$};
+\draw[<->] (0,1.35)--(10.95,1.35) node[midway,above] {có GNSS}; 
+\draw[<->] (11.05,1.35)--(16.0,1.35) node[midway,above] {không GNSS};
+\end{tikzpicture}
+\caption{Trình tự thời gian của một chuyến bay mô phỏng. Nhánh ``bay thẳng'' thay giai đoạn 2 bằng bay thẳng trong đúng khoảng thời gian đó.}
+\label{fig:timeline}
+\end{figure}
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+\item \textbf{Chạy đà} \Own{}: bay thẳng 5000 m có GNSS ở $V_\text{lead}=8$~m/s (625~s; \texttt{V\_LEAD}, \texttt{T\_LEAD}). Chỉ để bộ lọc ổn định tham số như một chuyến bay bình thường. \textbf{Mỗi điều kiện gió chỉ bay một lần}; mọi phương án của điều kiện gió đó đều bắt đầu từ bản sao trạng thái cuối chặng này.
+\item \textbf{Bay hình} \Prop{}: bay $N_C\in\{1,3\}$ vòng hoàn chỉnh của một trong hai hình (mục~\ref{sec:pattern}). Độ dài tính theo \emph{số vòng hoàn thành}, không theo giây.
+\item \textbf{Vào hướng} \Own{}: 30~s có GNSS (\texttt{T\_RUN}) để quay về hướng vào $\psi_d$ và đạt tốc độ vào $V_D$, tức là ``lấy đà từ trước'': lúc cắt ranh giới máy bay đã bay thẳng, đúng hướng, đúng tốc độ. Giới hạn: tốc độ quay hướng $\le\min(0{,}5~\text{rad/s},\,a_\text{turn}/V)$ với $a_\text{turn}=2$~m/s$^2$; đổi tốc độ $\le 1{,}5$~m/s$^2$ (\texttt{A\_TURN}, \texttt{A\_RUN}).
+\item \textbf{Bay mù} \Own{}: bay thẳng theo $\psi_d$ ở $V_D\in\{5,8,11\}$~m/s, độ cao 50~m, \textbf{không rẽ}. GNSS tắt hẳn; còn gia tốc kế, con quay, la bàn, khí áp kế.
+\end{enumerate}
+
+\subsection{Hai hình bay}\label{sec:pattern}
+\begin{tabularx}{\textwidth}{@{}lX l@{}}
+\toprule
+Hình & Định nghĩa (một vòng) & Nhãn\\\midrule
+\texttt{sweep} (quét tốc độ) & Tốc độ $V(t)=8+6\sin(2\pi t/40)$~m/s (từ 2 đến 14 m/s), đồng thời quay hướng liên tục với tốc độ góc $a_\text{turn}/V$. Một vòng = một chu kỳ 40~s. & \Prop\\
+\texttt{circle} (vòng tròn) & Bay tròn ở tốc độ $V_D$, bán kính $\max(40~\text{m},\,V_D^2/a_\text{turn})$. Một vòng = một vòng tròn kín, 31--50~s tùy $V_D$. & \Std{} \cite{rautenberg2018,cho2011,faessler2018}\\
+\bottomrule
+\end{tabularx}
+
+\begin{giai}
+\textbf{Vì sao phải đổi hướng và đổi tốc độ?} Gia tốc kế của máy bay bốn cánh đo được lực cản, mà lực cản phụ thuộc \emph{vận tốc so với không khí} = vận tốc đất $-$ gió. Khi bay thẳng đều, một phép đo lực cản không tách được ``gió ngược mạnh hơn'' với ``hệ số cản lớn hơn'' hay ``gia tốc kế lệch''. Các bài phân tích tính quan sát được đều kết luận phải đổi hướng \cite{johansen2015,vanbreugel2021} và phải có gia tốc/đổi tốc độ thì mới tách được hệ số cản \cite{leishman2014,bramati2024}; gió và bias gia tốc kế bị gộp trong cùng phép đo \cite{abeywardena2014}. Hình tròn là hình được dùng nhiều nhất trong tài liệu \cite{rautenberg2018,cho2011}. Hình \texttt{sweep} do tôi thiết kế để vừa đổi hướng vừa quét dải tốc độ 2--14~m/s trong một vòng, vì hệ số cản phụ thuộc tốc độ \cite{bramati2024,faessler2018}.
+
+\textbf{Vì sao nhánh bay thẳng cũng bay thêm đúng $T_C+30$~s?} Để hai nhánh cắt ranh giới \emph{cùng một thời điểm của chuỗi gió}. Nếu không, khác biệt có thể đến từ gió khác nhau chứ không phải từ việc bay hình (xem mục~\ref{sec:causal}).
+\end{giai}
