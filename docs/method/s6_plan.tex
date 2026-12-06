@@ -31,9 +31,9 @@ Mọi tính toán nặng chạy trên \textbf{GitHub Actions} (máy cá nhân ch
 \end{center}
 \begin{enumerate}[leftmargin=1.6em,itemsep=1pt]
 \item \textbf{Kiểm tra khói}: tất định, trần S5, cảm biến gần lý tưởng. Sai là dừng cả dây chuyền.
-\item \textbf{Sinh dữ liệu huấn luyện}: 10\,000 chuyến Dryden, chia 20 máy.
+\item \textbf{Sinh dữ liệu huấn luyện}: 10\,000 chuyến Dryden theo đúng kịch bản mới, chia 20 máy.
 \item \textbf{Huấn luyện} 3 mạng + đường cong học; lưu lịch sử mất mát huấn luyện/kiểm định và sai số theo đơn vị vật lý.
-\item \textbf{Bay lưới}: 354 điều kiện gió xáo trộn rồi chia 20 máy; đơn vị công việc là một điều kiện gió (chạy đà một lần, rồi mọi chuyến của nó).
+\item \textbf{Bay lưới}: 177 điều kiện gió xáo trộn rồi chia 20 máy; đơn vị công việc là một điều kiện gió (chạy đà một lần, rồi mọi chuyến của nó).
 \item \textbf{Gộp}: bảng trung vị, so sánh theo cặp, tách thành phần, độ nhạy cảm biến, ngày chưa xem; kèm báo cáo huấn luyện.
 \end{enumerate}
 
@@ -42,15 +42,15 @@ Mọi tính toán nặng chạy trên \textbf{GitHub Actions} (máy cá nhân ch
 \toprule & Việc & Điều kiện coi là xong\\\midrule\endhead
 1 & Anh/chị duyệt tài liệu này (đặc biệt các ô \Own{} và mục~\ref{sec:open}) & có ý kiến chốt\\
 2 & Kiểm lại $D_2$ với bản gốc \cite{chenbai2026} (cần tải giúp) & khớp, hoặc sửa và ghi lại\\
-3 & Đưa mã lưới cuối lên kho (đang ở máy, đã thử thông toàn chuỗi với 30 chuyến huấn luyện và 2 chuyến bay) & kiểm tra khói trên GitHub đạt\\
-4 & Chạy dây chuyền lưới cuối & 6\,372 chuyến, 0 lỗi\\
+3 & Đưa mã lưới cuối lên kho (đã thử thông toàn chuỗi ở quy mô rất nhỏ trên máy) & kiểm tra khói trên GitHub đạt\\
+4 & Chạy dây chuyền lưới cuối (ước tính 4--6 giờ trên GitHub) & 15\,045 chuyến, 0 lỗi\\
 5 & Đọc báo cáo: kiểm chuỗi nhân quả (mục~\ref{sec:causal}) trước khi kết luận & mỗi kết luận có đủ mắt xích\\
 6 & Vẽ hình (PDF) và viết kết quả & --\\
 \bottomrule
 \end{longtable}
 
 \subsection{Kết quả thử đã có (để biết đang đứng ở đâu)}\label{sec:status}
-Đây là các lần \emph{chạy thử} trên lưới nhỏ (1\,212 chuyến, 3 ngày gió thật mỗi bộ), không phải kết quả cuối:
+Đây là các lần \emph{chạy thử} trên lưới nhỏ (1\,212 chuyến, 3 ngày gió thật mỗi bộ) với \textbf{kịch bản cũ}: chỉ hai hình (sweep, circle), chưa có bước bay vào rồi quay ra, bay mù bị chặn ở 240 s. Chúng không phải kết quả cuối và chưa nói gì về ba hình còn lại:
 \begin{itemize}[leftmargin=1.4em,itemsep=2pt]
 \item Với bộ lọc nền hiện tại, không AI: quãng đường bay mù trung vị ($W=100$ m) của bay thẳng 767 m, bay hình 766 m, biết hết (S5) 1920 m. \textbf{Bay hình so với bay thẳng: 0\,\%}.
 \item Bay hình \emph{có} làm bộ lọc chính xác hơn tại ranh giới: sai số gió 0{,}74 $\to$ 0{,}44 m/s, nghiêng 1{,}61$^\circ\to$0{,}19$^\circ$, bias gia tốc kế 0{,}19 $\to$ 0{,}02 m/s$^2$. Nhưng gió đổi trung vị 0{,}84 m/s chỉ sau 60 s bay mù, lớn hơn phần cải thiện, và cả hai nhánh đều vào với vị trí, vận tốc chuẩn nhờ GNSS.

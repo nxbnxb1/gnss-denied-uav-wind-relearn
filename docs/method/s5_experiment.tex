@@ -3,15 +3,16 @@
 \subsection{Các phương án được so}\label{sec:methods}
 \begin{longtable}{@{}p{1.5cm}p{9.3cm}p{4.2cm}@{}}
 \toprule Mã & Nội dung & Vai trò\\\midrule\endhead
-S0 & Bay thẳng vào, bộ lọc nền & mốc so sánh chính\\
-S1 & Bay hình rồi vào, bộ lọc nền & kiểm phần đề xuất 1\\
-\textbf{S4} & Bay hình rồi vào, bộ lọc nền + AI & \textbf{phương án đề xuất đầy đủ}\\
+S0 & Không quay ra: bay thẳng, bộ lọc nền (cắt ranh giới cùng thời điểm gió với nhánh kia) & mốc so sánh chính\\
+S1 & Quay ra, bay hình, vào lại; bộ lọc nền & kiểm phần đề xuất 1\\
+\textbf{S4} & Quay ra, bay hình, vào lại; bộ lọc nền + AI & \textbf{phương án đề xuất đầy đủ}\\
 S0a & Bay thẳng vào, bộ lọc nền + AI (AI bật trước ranh giới, không bay hình) & tách công của AI khỏi công của hình bay\\
 S0t, S1t & Như S0, S1 với bộ chỉnh thay thế & độ nhạy theo cách chỉnh bộ lọc\\
 S2 & Bay hình; ước lượng gió, $k$, bias bằng bình phương tối thiểu phi tuyến Gauss--Newton trên cả đoạn bay hình rồi nạp vào bộ lọc & đối thủ cổ điển (phương pháp \Std{}, kiểu \cite{hattenberger2022})\\
 S1+w & Bay hình; bộ lọc được cho biết \emph{gió thật} suốt chặng mù & trần lý thuyết của ``biết gió''\\
-S5 & Được cho biết gió thật, $k$ thật, bias thật & trần trên, kiểm tra mô phỏng\\\midrule
-\multicolumn{3}{@{}l}{\emph{Biến thể tách thành phần (chỉ ở ô: sweep, 3 vòng, $V_D=8$ m/s)}}\\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Biến thể tách thành phần (chỉ ở ô: sweep, 2 vòng, $V_D=8$ m/s)}}\\
+S5 & Được cho biết gió thật, $k$ thật, bias thật (luôn bay tới giới hạn 1200 s nên chỉ chạy ở ô này) & trần trên, kiểm tra mô phỏng\\
 S4-hand & AI chỉ báo một lần lúc cắt ranh giới & công của phần ``lúc bàn giao''\\
 S4-blind & AI chỉ báo trong lúc bay mù & công của phần ``trong bay mù''\\
 S4-rep & Báo cáo AI ghi đè trạng thái bộ lọc & hợp nhất hay ghi đè\\
@@ -29,14 +30,14 @@ Mục tiêu: khi báo ``A hơn B x\,\%'', khác biệt đó \emph{chỉ} do th�
 \toprule & Biện pháp & Loại trừ được lời giải thích nào\\\midrule\endhead
 1 & \textbf{Cùng số ngẫu nhiên}: mọi phương án của một chuyến bay tách ra từ \emph{bản sao} của cùng một trạng thái: cùng đoạn gió, cùng máy bay, cùng bias, cùng chuỗi nhiễu cảm biến (kỹ thuật \Std{} ``common random numbers'' \cite{law2015}) & ``A gặp gió dễ hơn B''\\
 2 & \textbf{Chạy đà dùng chung}: mỗi điều kiện gió bay 5000 m một lần; mọi nhánh bắt đầu từ bản sao trạng thái cuối & ``bộ lọc của A khởi động may hơn''\\
-3 & \textbf{Cùng thời điểm cắt ranh giới}: nhánh bay thẳng bay thêm đúng $T_C+30$ s & ``A vào lúc gió khác B''\\
-4 & \textbf{Cùng điều kiện vào}: mọi nhánh cắt ranh giới khi đang bay thẳng đúng hướng $\psi_d$, đúng tốc độ $V_D$, sau 30 s lấy đà có GNSS & ``B vào khi đang rẽ nên thiệt''\\
+3 & \textbf{Cùng thời điểm cắt ranh giới}: nhánh bay thẳng bay thêm đúng bằng thời gian nhánh quay ra cần (115--611 s) & ``A vào lúc gió khác B''\\
+4 & \textbf{Cùng điều kiện vào}: mọi nhánh cắt ranh giới khi đang bay thẳng đúng hướng $\psi_d$, đúng tốc độ $V_D$, sau ít nhất 20 s bay thẳng có GNSS & ``B vào khi đang rẽ nên thiệt''\\
 5 & \textbf{Thay đổi từng thứ một}: S1 so S0 chỉ khác hình bay; S4 so S1 chỉ khác AI; S0a so S0 chỉ khác AI; mỗi biến thể S4-x chỉ khác S4 một thành phần & không biết công thuộc về phần nào\\
 6 & \textbf{AI không thấy đáp án}: đầu vào chỉ có số đo cảm biến; gió thật chỉ là nhãn huấn luyện & rò rỉ thông tin\\
 7 & \textbf{Thi đề lạ}: huấn luyện chỉ trên Dryden với hạt giống riêng (nhóm 977); lưới cuối dùng các ca Dryden chưa từng bay (mã từ 300000) và gió đo thật & AI ``thuộc đề''\\
 8 & \textbf{Ngày gió đã xem / chưa xem}: 7 ngày gió thật đã xuất hiện trong các lần chạy thử (khi tôi còn sửa thiết kế) được đánh dấu theo tên; kết quả báo riêng cho các ngày \emph{chưa từng xem} & thiết kế bị chỉnh theo dữ liệu kiểm tra\\
 9 & \textbf{Thống kê theo cặp, theo cụm} (mục~\ref{sec:stats}) & khác biệt do ngẫu nhiên; đếm trùng các chuyến cùng gió\\
-10 & \textbf{Kiểm tra trần}: S5 (biết hết) phải đi xa nhất; nếu không thì mô phỏng sai & lỗi lập trình\\
+10 & \textbf{Kiểm tra trần}: S5 (biết hết) phải đi xa nhất; S1+w phải không kém S1; nếu không thì mô phỏng sai & lỗi lập trình\\
 11 & \textbf{Kiểm tra khói trước khi chạy lớn}: chạy hai lần phải ra y hệt; S5 không kém S1; với cảm biến gần lý tưởng sai số phải nhỏ & lỗi không tất định, lỗi mô hình\\
 12 & \textbf{Đóng băng bộ gió}: một gói gió duy nhất phát cho mọi phần của lưới & các phần thấy dữ liệu khác nhau\\
 13 & \textbf{Ghi lại nguyên nhân trung gian}: mỗi chuyến lưu sai số gió, $k$, bias, nghiêng, hướng tại ranh giới và mức gió đổi sau 60 s & biết \emph{vì sao} hơn/kém, không chỉ hơn/kém bao nhiêu\\
@@ -50,24 +51,25 @@ Biện pháp 5 và 13 là hai thứ biến ``có tương quan'' thành ``có ngu
 \end{giai}
 
 \subsection{Lưới cuối}
+Lưới theo đúng các yếu tố đã chốt trong kế hoạch (\texttt{docs/GRID\_PLAN.md} mục 4): 5 hình + nhánh thẳng đối chứng, 5 mức tốc độ, nhánh phụ cho sai số cảm biến và gió Dryden. Hai thay đổi so với bản chốt, theo yêu cầu sau đó: độ dài bay hình tính bằng số vòng (1, 2, 4) thay cho giây (30--300 s); gió thật dùng mọi ngày hợp lệ thay vì chỉ ngày kiểm tra, và báo riêng ngày chưa xem.
 \begin{center}\begin{tabularx}{\textwidth}{@{}lX@{}}
 \toprule Yếu tố & Mức\\\midrule
-Điều kiện gió Dryden & gió trung bình 2, 4, 6, 8, 10 m/s $\times$ cường độ 0{,}5; 1; 2 $\times$ 6 hạt giống = \textbf{90 ca}\\
-Điều kiện gió đo thật & mọi ngày hợp lệ (hiện 11 ngày) $\times$ 24 đoạn bắt đầu ngẫu nhiên = \textbf{264 ca}\\
-Hình bay & sweep, circle\\
-Số vòng $N_C$ & 1, 3\\
-Tốc độ bay mù $V_D$ & 5, 8, 11 m/s\\
-Mức sai số cảm biến & 1 (toàn bộ); 0{,}1 và 0{,}01 chỉ ở nhánh sweep, 3 vòng\\
-Phương án mỗi chuyến & 9 phương án chính; thêm 7 biến thể ở ô sweep, 3 vòng, 8 m/s\\\midrule
-Tổng & 354 điều kiện gió $\times$ 18 chuyến = \textbf{6\,372 chuyến}, khoảng 60 nghìn chặng bay mù\\
+Hình bay & circle, eight, cross, hover, sweep (5); nhánh thẳng S0 là đối chứng trong mọi chuyến\\
+Số vòng $N_C$ & 1, 2, 4 (tương ứng 30--400 s tùy hình)\\
+Tốc độ bay mù $V_D$ & 2, 5, 8, 11, 14 m/s\\
+Điều kiện gió đo thật & mọi ngày hợp lệ (hiện 11 ngày) $\times$ 12 đoạn bắt đầu ngẫu nhiên = \textbf{132 ca}\\
+Điều kiện gió Dryden & gió trung bình 2, 4, 6, 8, 10 m/s $\times$ cường độ 0{,}5; 1; 2 $\times$ 3 hạt giống = \textbf{45 ca}\\
+Mức sai số cảm biến & 1 (toàn bộ lưới); 0{,}1 và 0{,}01 ở nhánh sweep, 2 vòng, cả 5 tốc độ\\
+Phương án mỗi chuyến & 8 phương án: S0, S1, S0a, S4, S0t, S1t, S2, S1+w; thêm 8 biến thể ở ô sweep, 2 vòng, 8 m/s\\\midrule
+Tổng & 177 điều kiện gió $\times$ (75 + 10) chuyến = \textbf{15\,045 chuyến}, khoảng 120 nghìn chặng bay mù\\
 \bottomrule\end{tabularx}\end{center}
-Mọi mức trong bảng là \Own. Dải tốc độ 5--11 m/s nằm trong khả năng của khung máy ($\le$14{,}7 m/s); mức gió tới 10 m/s phủ dải gió của ba bộ số liệu thật.
+Mọi mức trong bảng là \Own. Dải 2--14 m/s phủ từ gần treo tới sát tốc độ tối đa của khung máy (14{,}7 m/s), cùng dải tốc độ mà \cite{bramati2022} đã bay (1--14 m/s).
 
 \subsection{Thống kê}\label{sec:stats}
 \begin{itemize}[leftmargin=1.4em,itemsep=2pt]
 \item Với hai phương án A, B trên \emph{cùng một chuyến}, lấy $r=\ln(L_A/L_B)$. Báo \textbf{trung vị} của $r$ đổi ra phần trăm. \Own{} (dùng tỉ số vì quãng đường thay đổi hàng chục lần giữa các điều kiện gió).
 \item Khoảng tin cậy 90\,\% bằng \textbf{bootstrap theo cụm} \cite{efron1979,davison1997}: lấy mẫu lại theo \emph{điều kiện gió} (các chuyến cùng gió không độc lập), 2000 lần. \Std.
 \item Phán quyết \Own: ``có lợi'' nếu cả khoảng nằm trên 0; ``có hại'' nếu cả khoảng nằm dưới 0; ``không đáng kể'' nếu cả khoảng nằm trong $\pm5\,\%$; còn lại là ``chưa rõ''.
-\item Báo riêng theo: Dryden / gió thật; ngày đã xem / chưa xem; mức gió ($<3$, 3--6, $\ge6$ m/s); $V_D$; hình; số vòng; mức sai số cảm biến; $W=100$ và 200 m. Số chuyến bị cắt ở 240 s được ghi kèm.
-\item So sánh chính được định trước: \textbf{S4 so S0}. Các so sánh khác là phụ, dùng để giải thích.
+\item Báo riêng theo: Dryden / gió thật; ngày đã xem / chưa xem; mức gió ($<3$, 3--6, $\ge6$ m/s); $V_D$; \textbf{từng hình, từng số vòng, từng cặp hình $\times$ số vòng}; mức sai số cảm biến; $W=100$ và 200 m. Số chặng chạm giới hạn kỹ thuật 1200 s được ghi kèm.
+\item So sánh chính được định trước: \textbf{S4 so S0} (toàn bộ quy trình đề xuất so với không quay ra). Ba câu hỏi phụ định trước: hình nào tốt nhất; bao nhiêu vòng; ở tốc độ nào. Các so sánh khác dùng để giải thích.
 \end{itemize}

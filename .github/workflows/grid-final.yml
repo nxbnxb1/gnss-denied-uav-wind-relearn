@@ -7,9 +7,15 @@ on:
       n_train:
         description: Number of Dryden training flights
         default: "10000"
+      grid:
+        description: Grid to fly ("final", or "check" for a two-case test of the whole pipeline)
+        default: "final"
+      epochs:
+        description: Training epochs
+        default: "30"
       budget_min:
         description: Time budget per flight shard [min]
-        default: "200"
+        default: "320"
 permissions:
   contents: read
 env:
@@ -55,7 +61,7 @@ jobs:
   gen:
     needs: smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -75,7 +81,7 @@ jobs:
   train:
     needs: gen
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -87,7 +93,7 @@ jobs:
           pattern: train-*
           path: train
           merge-multiple: true
-      - run: python scripts/train_ai.py --data train --out models --epochs 30
+      - run: python scripts/train_ai.py --data train --out models --epochs ${{ inputs.epochs }}
       - uses: actions/upload-artifact@v4
         with:
           name: models
@@ -96,7 +102,7 @@ jobs:
   fly:
     needs: [train, wind]
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
@@ -115,7 +121,7 @@ jobs:
         with:
           name: models
           path: models
-      - run: python scripts/run_grid.py --grid final --shard ${{ matrix.shard }} --of 20 --models models --wind data/wind --out results/part_${{ matrix.shard }}.csv --budget-min ${{ inputs.budget_min }}
+      - run: python scripts/run_grid.py --grid ${{ inputs.grid }} --shard ${{ matrix.shard }} --of 20 --models models --wind data/wind --out results/part_${{ matrix.shard }}.csv --budget-min ${{ inputs.budget_min }}
       - uses: actions/upload-artifact@v4
         with:
           name: results-${{ matrix.shard }}

@@ -1,6 +1,6 @@
 # Grid run plan (2026-12-06)
 
-Status: the small grid is implemented (`.github/workflows/grid-small.yml`, `scripts/run_grid.py`); the final grid is still a plan. Time figures in this file were estimates made before the code existed; see section 5 for what was measured.
+Status: the small grid and the final grid are implemented (`grid-small.yml`, `grid-final.yml`, `scripts/run_grid.py`); section 7 describes the final grid as built. Time figures in this file were estimates made before the code existed; see section 5 for what was measured.
 
 ## 1. Causal principles (apply to both grids)
 
@@ -193,6 +193,26 @@ bias x/y); the attitude channels of its log come from the autopilot's attitude e
 
 Grid `noai` (workflow `grid-noai`): the same design without the AI module (S0, S1, S0t, S1t, S2, S1k, S1+w, S1+kb,
 S5 on every flight). No training, about 20–30 minutes. It is run first after any change of the filter.
+
+## 7. Final grid as implemented (2026-12-06)
+
+Full description with sources: [method/method.pdf](method/method.pdf). Summary of what changed after the trials:
+
+- **Scenario.** The lead-in ends at the boundary. The vehicle crosses it, flies blind for 5 s before it reacts
+  (PX4 `EKF2_NOAID_TOUT` default), turns back, flies out of the denied zone (GNSS returns by true position; the AI
+  module is switched on there), continues to a distance D_out (200–500 m, the smallest that keeps the pattern
+  30 m outside and leaves 20 s of straight run-up), flies the pattern, turns to the entry course and crosses the
+  boundary again flying straight at the entry speed. The straight arm (S0, S0t, S0a) keeps GNSS and flies straight
+  for exactly the same time, so both arms start their blind leg at the same wind time.
+- **Patterns** (section 4 of this plan): circle, figure-eight, out-and-back on two perpendicular lines, hover and
+  rotate the heading, speed sweep. Cycles 1, 2, 4. Entry speeds 2, 5, 8, 11, 14 m/s.
+- **Blind leg** has no 240 s limit any more: it ends when the position error exceeds 100 m. A technical limit of
+  1200 s only bounds the simulation; the full oracle S5 always reaches it and is flown only in the component cell.
+- **AI log** starts when GNSS returns; at most the last 240 s before the boundary are read; labels up to 300 s of
+  blind flight; the module is switched off after 300 s of blind flight.
+- **Size.** 132 measured cases (11 days × 12 starts) + 45 Dryden cases; 75 flights per case at sensor scale 1 plus
+  10 at scales 0.1 and 0.01 (sweep, 2 cycles) = 15,045 flights, 8 methods each, component study on sweep / 2
+  cycles / 8 m/s.
 
 ## 6. Cost on GitHub
 

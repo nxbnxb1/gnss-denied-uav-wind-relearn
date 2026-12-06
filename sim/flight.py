@@ -8,6 +8,7 @@ Causal controls built in here:
     samples up to the current time (oracle methods are marked as such).
 """
 import copy
+import functools
 
 import numpy as np
 
@@ -19,19 +20,28 @@ from .wind import SEEN_DAYS, Wind, dryden
 DT = 0.01                    # s, truth and control step
 ALT = 50.0                   # m
 V_LEAD = 8.0                 # m/s, speed of the normal mission before anything else
-T_LEAD = 625.0               # s, lead-in: 5000 m of straight flight with GNSS towards the boundary, once per wind case
-T_LEAD_END = 630.0           # s, wind time at which the lead-in ends (the same for every flight of a wind case)
-T_LEAD_TRAIN = 60.0          # s, lead-in of the AI training flights (the AI log starts after it; long enough for the
-                             # filter's attitude and gyro bias to settle)
-T_RUN = 30.0                 # s, run-in with GNSS after the pattern: turn to the entry heading, reach the entry speed
-A_RUN = 1.5                  # m/s^2, speed change during the run-in
-T_GNSS_MAX = 190.0           # s, longest time between the end of the lead-in and the boundary (pattern + run-in)
-T_BLIND = 240.0              # s, longest blind leg simulated
-T_TAIL = 130.0               # s, wind kept after the blind leg start for labels (longest lead time + window)
-HALF_W = (50.0, 100.0)       # m, half corridor widths (W = 100 m and 200 m)
+T_LEAD = 625.0               # s, lead-in: 5000 m of straight flight with GNSS up to the boundary, once per wind case
+T_LEAD_END = 630.0           # s, wind time at which the lead-in ends = first boundary crossing (same for every flight of a case)
+T_LEAD_TRAIN = 60.0          # s, lead-in of the AI training flights (the AI log starts later; long enough for the filter to settle)
+T_DET = 5.0                  # s, blind flight into the denied zone before the loss is acted on (PX4 EKF2_NOAID_TOUT default: 5 s)
+D_OUT_MIN = 200.0            # m, shortest distance flown back out of the denied zone before the pattern starts
+T_APP = 20.0                 # s, shortest straight flight at the entry speed before the second crossing (run-up)
+MARGIN = 30.0                # m, the pattern and the turn towards the boundary stay at least this far outside
+A_RUN = 1.5                  # m/s^2, speed change
 A_TURN = 2.0                 # m/s^2, centripetal acceleration in turns
+YAW_RATE_MAX = 0.5           # rad/s, course change outside the sweep pattern
+T_LATE = 300.0               # s, longest delay accepted for a vehicle that the wind holds back on the approach
+T_GNSS_MAX = 950.0           # s, longest time between the two boundary crossings that the wind series must cover
+T_BLIND = 1200.0             # s, technical end of the simulation only (flight endurance); a blind leg ends when the
+                             # position error exceeds the widest corridor
+T_TAIL = 10.0                # s, wind kept after the last blind time (training labels are +-2 s means)
+HALF_W = (50.0, 100.0)       # m, half corridor widths (W = 100 m and 200 m)
 V_LO, V_HI, SWEEP_PERIOD = 2.0, 14.0, 40.0
+LAP_TIME = 30.0              # s, target time of one circle lap (Rautenberg et al. 2018: "a full circle takes about half a minute")
+T_LEG = 25.0                 # s, one leg (turn included) of the out-and-back pattern
+HOVER_PERIOD = 54.0          # s, one full turn of the nose while hovering (Hattenberger et al. 2021: 20 deg steps, 3 s each)
 AI_PERIOD = 2.0              # s, the AI module reports once per 2 s in blind flight
+AI_T_MAX = max(ai_mod.CUTS)  # s, the AI module is switched off after the longest blind time it was trained for
 AI_CORR = 10.0               # successive AI reports share most of their data: variance x (20 s / 2 s) when fused
 ALT_TUNING = (0.2, 0.5 ** 2)  # wind process noise and drag measurement variance of the alternative baseline tuning
 K_SIGMA = 0.15 / np.sqrt(3)  # relative 1-sigma of the drag coefficient (uniform +-15 %), used when the AI reports k
@@ -55,52 +65,128 @@ class Recorder:
         return np.array(self.rows, np.float32)
 
 
+PATTERNS = ("sweep", "circle", "eight", "cross", "hover")
+
+
+def _wrap(a):
+    return (a + np.pi) % (2 * np.pi) - np.pi
+
+
+def circle_radius(V):
+    """Radius of the circle and figure-eight patterns: one lap takes about 30 s unless the turn limit asks for more."""
+    return max(V * V / A_TURN, V * LAP_TIME / (2 * np.pi))
+
+
+def cycle_time(pattern, V_D):
+    """Duration of ONE completed pattern cycle [s]."""
+    lap = 2 * np.pi * circle_radius(V_D) / V_D
+    return {"sweep": SWEEP_PERIOD, "circle": lap, "eight": 2 * lap, "cross": 4 * T_LEG, "hover": HOVER_PERIOD}[pattern]
+
+
 def pattern_time(pattern, n_cycles, V_D):
-    """Duration of n completed pattern cycles [s]. One cycle = one full speed sweep (low -> high -> low) for
-    "sweep", one full lap for "circle". Rounded to the 0.2 s GNSS period."""
-    if pattern == "sweep":
-        T = SWEEP_PERIOD
-    else:
-        T = 2 * np.pi * max(40.0, V_D * V_D / A_TURN) / V_D
-    return round(n_cycles * T / 0.2) * 0.2
+    """Duration of n completed pattern cycles [s], rounded to the 0.2 s GNSS period."""
+    return round(n_cycles * cycle_time(pattern, V_D) / 0.2) * 0.2
 
 
-def gnss_reference(pattern, T_C, V_D, psi_d):
-    """Velocity reference from the end of the lead-in to the boundary, sampled at DT: v (n,2), a (n,2), psi (n).
-    GNSS is lost at a fixed boundary in space, so the vehicle must cross it already flying straight on the entry
-    heading psi_d at the entry speed V_D: pattern -> run-in (turn and speed change, still with GNSS).
-    "straight" is the vehicle that never turns back: it flies on psi_d all the time. All references start at the
-    mission speed V_LEAD, where the lead-in ends."""
-    n2, n3 = int(round(T_C / DT)), int(round(T_RUN / DT)) if T_C > 0 else 0
-    t = np.arange(n2) * DT
-    if pattern == "straight":
-        V = V_LEAD + np.clip(V_D - V_LEAD, -A_RUN * np.arange(n2 + n3) * DT, A_RUN * np.arange(n2 + n3) * DT)
-        psi = np.full(n2 + n3, psi_d)
+class _Ref:
+    """Kinematic reference built step by step: ground speed V, course chi, yaw psi, position (boundary point = 0)."""
+
+    def __init__(self, V, chi):
+        self.V, self.chi, self.psi, self.pos = V, chi, chi, np.zeros(2)
+        self.p, self.v, self.yaw = [], [], []
+
+    def step(self, V_t, chi_t=None, rate=None, yaw=None):
+        self.V += np.clip(V_t - self.V, -A_RUN * DT, A_RUN * DT)
+        if rate is not None:
+            self.chi += rate * DT                                          # turn rate prescribed by the pattern
+        elif chi_t is not None:
+            if self.V < 0.3:
+                self.chi = chi_t                                           # (almost) at rest: any course is free
+            else:
+                lim = min(YAW_RATE_MAX, A_TURN / max(self.V, 1.0))
+                self.chi += np.clip(_wrap(chi_t - self.chi), -lim * DT, lim * DT)
+        self.psi = yaw if yaw is not None else self.psi + np.clip(_wrap(self.chi - self.psi), -1.5 * DT, 1.5 * DT)
+        vel = self.V * np.array([np.cos(self.chi), np.sin(self.chi)])
+        self.pos = self.pos + vel * DT
+        self.p.append(self.pos); self.v.append(vel); self.yaw.append(self.psi)
+
+
+def _fly_pattern(r, pattern, T_C, V_D):
+    n = int(round(T_C / DT))
+    chi0, psi0 = r.chi, r.psi
+    if pattern == "sweep":                                                 # speed 2..14 m/s while turning all the time
+        for k in range(n):
+            V = (V_HI + V_LO) / 2 + (V_HI - V_LO) / 2 * np.sin(2 * np.pi * k * DT / SWEEP_PERIOD)
+            r.step(V, rate=A_TURN / max(r.V, 1.0))
+    elif pattern in ("circle", "eight"):
+        R, turned, sign = circle_radius(V_D), 0.0, 1.0
+        for k in range(n):
+            w = r.V / max(R, r.V * r.V / A_TURN)
+            turned += w * DT
+            if pattern == "eight" and turned >= 2 * np.pi:                 # next loop of the eight: other direction
+                turned, sign = turned - 2 * np.pi, -sign
+            r.step(V_D, rate=sign * w)
+    elif pattern == "cross":                                               # out and back on two perpendicular lines
+        V_a, V_b = max(V_LO, V_D - 3.0), min(V_HI, V_D + 3.0)
+        legs = [(0.0, V_a), (np.pi, V_a), (np.pi / 2, V_b), (-np.pi / 2, V_b)]
+        for k in range(n):
+            d_chi, V = legs[int(k * DT / T_LEG) % 4]
+            r.step(V, chi_t=chi0 + d_chi)
+    elif pattern == "hover":                                               # stop and rotate the nose
+        for k in range(n):
+            r.step(0.0, yaw=psi0 + 2 * np.pi * (k + 1) * DT / HOVER_PERIOD)
     else:
-        if pattern == "circle":
-            Vp = V_LEAD + np.clip(V_D - V_LEAD, -A_RUN * t, A_RUN * t)       # from the mission speed to the lap speed
-            dpsi = np.cumsum(Vp / np.maximum(40.0, Vp * Vp / A_TURN)) * DT
-        elif pattern == "sweep":
-            Vp = (V_HI + V_LO) / 2 + (V_HI - V_LO) / 2 * np.sin(2 * np.pi * t / SWEEP_PERIOD)   # starts at V_LEAD = 8
-            dpsi = np.cumsum(A_TURN / Vp) * DT
-        else:
-            raise ValueError(pattern)
-        Vr, pr = np.empty(n3), np.empty(n3)
-        v_now, p_now = Vp[-1], psi_d + dpsi[-1]
-        for k in range(n3):                                                # run-in: shortest turn, limited rates
-            v_now += np.clip(V_D - v_now, -A_RUN * DT, A_RUN * DT)
-            err = (psi_d - p_now + np.pi) % (2 * np.pi) - np.pi
-            rate = min(0.5, A_TURN / max(v_now, 1.0))
-            p_now += np.clip(err, -rate * DT, rate * DT)
-            Vr[k], pr[k] = v_now, p_now
-        V = np.concatenate([Vp, Vr])
-        psi = np.concatenate([psi_d + dpsi, pr])
-    v = V[:, None] * np.stack([np.cos(psi), np.sin(psi)], 1)
-    return v, np.gradient(v, DT, axis=0), psi
+        raise ValueError(pattern)
+
+
+@functools.lru_cache(maxsize=None)
+def _mission(pattern, n_cycles, V_D):
+    """Reference of the pattern arm in the frame where the entry course is 0 and the boundary is the line x = 0:
+    fly T_DET into the denied zone (loss noticed), turn back, fly out to x = -D_OUT, fly the pattern, turn to the
+    entry course, reach the entry speed and cross the boundary flying straight. D_OUT is the smallest distance
+    (steps of 50 m from D_OUT_MIN) that keeps the whole pattern outside the denied zone and leaves at least T_APP
+    of straight flight at the entry speed before the boundary. Returns positions, velocities, yaw (per DT),
+    the step at which the approach starts, D_OUT and the pattern duration."""
+    T_C = pattern_time(pattern, n_cycles, V_D)
+    D = D_OUT_MIN
+    while True:
+        r = _Ref(V_LEAD, 0.0)
+        for _ in range(int(round(T_DET / DT))):
+            r.step(V_LEAD, chi_t=0.0)
+        while r.pos[0] > -D or abs(_wrap(r.chi - np.pi)) > 1e-3:
+            r.step(V_LEAD, chi_t=np.pi)
+        k_pat = len(r.v)
+        _fly_pattern(r, pattern, T_C, V_D)
+        k_app, x_max, n_ok = len(r.v), max(p[0] for p in r.p[k_pat:]), 0
+        while r.pos[0] < 60.0 and len(r.v) < k_app + int(600 / DT):
+            r.step(V_D, chi_t=0.0)
+            if abs(_wrap(r.chi)) > 1e-3:                                   # still turning: must stay outside
+                x_max = max(x_max, r.pos[0])
+            if r.pos[0] < 0 and abs(_wrap(r.chi)) < 1e-3 and abs(_wrap(r.psi)) < 1e-2 and abs(r.V - V_D) < 1e-3:
+                n_ok += 1
+        if x_max < -MARGIN and n_ok * DT >= T_APP and r.pos[0] >= 60.0:
+            p, v, yaw = np.array(r.p), np.array(r.v), np.array(r.yaw)
+            return p, v, np.gradient(v, DT, axis=0), yaw, k_pat, k_app, D, T_C
+        D += 50.0
+        if D > 3000:
+            raise RuntimeError(f"no feasible mission for {pattern} {n_cycles} {V_D}")
+
+
+def _rot(x, psi):
+    c, s = np.cos(psi), np.sin(psi)
+    return x @ np.array([[c, s], [-s, c]])
+
+
+def straight_reference(T, V_D, psi_d):
+    """The vehicle that never turns back: straight on the entry course for T seconds, changing to the entry speed."""
+    n = int(round(T / DT))
+    V = V_LEAD + np.clip(V_D - V_LEAD, -A_RUN * np.arange(n) * DT, A_RUN * np.arange(n) * DT)
+    v = V[:, None] * np.array([np.cos(psi_d), np.sin(psi_d)])
+    return None, v, np.gradient(v, DT, axis=0), np.full(n, psi_d)
 
 
 def make_wind(rng, case, measured=None):
-    """Wind series covering lead-in, pattern, run-in, blind leg and label tail. Returns (series or None, info dict)."""
+    """Wind series covering lead-in, the way out, pattern, approach, blind leg. Returns (series or None, info dict)."""
     T = T_LEAD_END + T_GNSS_MAX + T_BLIND + T_TAIL
     if case["kind"] == "dryden":
         direction = rng.uniform(0, 2 * np.pi)
@@ -120,22 +206,38 @@ class Truth:
         self.sensors = Sensors(np.random.default_rng(rng.integers(2 ** 31)), scale)
 
 
-def _advance(st, ref, wind, t0, record):
-    """Fly the reference with GNSS from wind time t0. Updates st in place; with record=True also returns the
-    observer samples and the AI sensor log. The attitude used for the log is the main filter's own estimate."""
-    v_ref, a_ref, psi_ref = ref
+def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
+    """Fly a reference from wind time t0. Updates st in place and returns the number of steps flown.
+    ref = (p or None, v, a, yaw) per DT; with positions the vehicle holds the reference path, otherwise it tracks
+    the velocity only.
+    boundary = (point, unit vector of the entry course): GNSS exists only where the TRUE position is on the near
+    side of the boundary; without GNSS the vehicle steers on the main filter's own position and velocity.
+    Recording (observer samples and the AI sensor log) starts at step k_rec, or, with k_rec = "gnss", at the first
+    GNSS fix after an outage (the AI module is switched on only once the vehicle is back in the GNSS zone).
+    k_stop: from this step on, stop at the first 0.2 s tick at which the vehicle is across the boundary."""
+    p_ref, v_ref, a_ref, psi_ref = ref
     q, c, sensors = st["q"], st["c"], st["sensors"]
     main = st["ekf"]
     filters = [f for f in (st["ekf"], st["aug"], st["alt"]) if f is not None]
+    c.hold_xy = p_ref is not None
+    p0 = q.p[:2].copy()
     p_sp, v_sp, a_sp = np.array([0, 0, -ALT]), np.zeros(3), np.zeros(3)
     acc = np.zeros(3); gyr = np.zeros(3); a_win = np.zeros(2); n_win = 0
     vg_prev, R_mid = st["vg"], main.R
-    S_v, S_R, S_a, S_psi = [], [], [], []
-    n_sat = 0
-    rec = Recorder(st["vg"]) if record else None
-    for k in range(len(v_ref)):
-        v_sp[:2], a_sp[:2] = v_ref[k], a_ref[k]
-        f_cmd, sat = c(q, p_sp, v_sp, a_sp, psi_ref[k], DT)
+    S_v, S_R, S_a = [], [], []
+    rec, lost, gnss, n_sat, k_first = None, False, True, 0, None
+    n_ref = len(v_ref)
+    # a vehicle that cannot keep the reference speed against the wind arrives late: the last (straight) piece of
+    # the reference is then continued for at most T_LATE
+    for k in range(n_ref + (int(T_LATE / DT) if k_stop is not None else 0)):
+        i = min(k, n_ref - 1)
+        if boundary is not None:
+            gnss = (q.p[:2] - boundary[0]) @ boundary[1] < 0.0
+            lost = lost or not gnss
+        v_sp[:2], a_sp[:2] = v_ref[i], a_ref[i] * (k < n_ref)
+        if p_ref is not None:
+            p_sp[:2] = p0 + p_ref[i] + v_ref[i] * ((k - i) * DT)
+        f_cmd, sat = c(q, p_sp, v_sp, a_sp, psi_ref[i], DT, nav=None if gnss else (main.x[IP], main.x[IV]))
         n_sat += sat
         acc += q.step(f_cmd, wind(t0 + k * DT), DT)
         gyr += q.om
@@ -144,7 +246,7 @@ def _advance(st, ref, wind, t0, record):
             acc[:] = 0; gyr[:] = 0
             for f in filters:
                 f.predict(a_m, w_m, 2 * DT)
-            if record:
+            if rec is not None:
                 rec.imu(a_m, main.R, 2 * DT)
             a_win += a_m[:2]; n_win += 1
             if k % 10 == 9:                                                # 10 Hz drag and heading fusion
@@ -154,25 +256,42 @@ def _advance(st, ref, wind, t0, record):
                     f.update_mag(z_mag)
             if k % 20 == 9:
                 R_mid = main.R                                             # attitude at the centre of the 0.2 s window
-            if k % 20 == 19:                                               # 5 Hz GNSS
-                pg, vg = sensors.gnss(q.p, q.v)
-                for f in filters:
-                    f.update_gnss(pg, vg)
-                if record:
-                    S_v.append((vg[:2] + vg_prev[:2]) / 2); S_R.append(R_mid); S_a.append(a_win / n_win)
-                    S_psi.append(np.arctan2(R_mid[1, 0], R_mid[0, 0]))
-                    rec.close(R_mid, vg[:2])
-                vg_prev = vg; a_win[:] = 0; n_win = 0
-    st["vg"] = vg_prev
-    if record:
-        st.update(obs_in=(np.array(S_v), np.array(S_R), np.array(S_a)), psi=np.array(S_psi),
-                  sat_frac=n_sat / len(v_ref), rec=rec)
+            if k % 20 == 19:                                               # 5 Hz tick: GNSS if there is any
+                across = boundary is not None and (q.p[:2] - boundary[0]) @ boundary[1] >= 0.0
+                if across:
+                    z_baro = sensors.baro(q.p)
+                    for f in filters:
+                        f.update_baro(z_baro)                              # height without GNSS
+                    if rec is not None:
+                        rec.close(R_mid)
+                    if k_stop is not None and k >= k_stop:
+                        st["vg"] = vg_prev
+                        break
+                else:
+                    pg, vg = sensors.gnss(q.p, q.v)
+                    for f in filters:
+                        f.update_gnss(pg, vg)
+                    if rec is None and (k_rec == "gnss" and lost or k_rec not in (None, "gnss") and k >= k_rec):
+                        rec, k_first = Recorder(vg), k                     # AI switched on: log starts here
+                    elif rec is not None:
+                        S_v.append((vg[:2] + vg_prev[:2]) / 2); S_R.append(R_mid); S_a.append(a_win / n_win)
+                        rec.close(R_mid, vg[:2])
+                    vg_prev = vg
+                a_win[:] = 0; n_win = 0
+    else:
+        st["vg"] = vg_prev
+        if k_stop is not None:
+            raise RuntimeError("the vehicle did not reach the boundary")
+    if rec is not None:
+        st.update(obs_in=(np.array(S_v), np.array(S_R), np.array(S_a)), sat_frac=float(n_sat / (k + 1)), rec=rec,
+                  n_gnss=len(rec.rows), k_rec=k_first)
+    return k + 1
 
 
 def lead_in(truth, wind, scale, with_aug=False, T_lead=T_LEAD, with_alt=False):
-    """Normal mission before anything else: straight flight with GNSS towards the boundary at V_LEAD, ending at
-    wind time T_LEAD_END. It depends only on the wind case, so it is flown ONCE per wind case; every pattern,
-    cycle count, entry speed and method starts from a copy of its end state (vehicle, sensors, filter)."""
+    """Normal mission before anything else: straight flight with GNSS up to the boundary at V_LEAD, ending at wind
+    time T_LEAD_END. It depends only on the wind case, so it is flown ONCE per wind case; every pattern, cycle
+    count, entry speed and method starts from a copy of its end state (vehicle, sensors, filter)."""
     sensors = copy.deepcopy(truth.sensors)
     v0 = V_LEAD * np.array([np.cos(truth.psi_d), np.sin(truth.psi_d)])
     q = quad.Quad([0, 0, -ALT], [*v0, 0.0], truth.psi_d, truth.d2)
@@ -184,23 +303,39 @@ def lead_in(truth, wind, scale, with_aug=False, T_lead=T_LEAD, with_alt=False):
     if with_alt:
         st["alt"] = EKF(pg, vg, R0, scale)
         st["alt"].q_wind, st["alt"].r_drag = ALT_TUNING
-    _advance(st, _straight(T_lead, V_LEAD, truth.psi_d), wind, st["t"], False)
+    n = int(round(T_lead / DT))
+    _advance(st, (None, np.tile(v0, (n, 1)), np.zeros((n, 2)), np.full(n, truth.psi_d)), wind, st["t"])
     st["t"] = T_LEAD_END
     return st
 
 
-def _straight(T, V_D, psi_d):
-    n = int(round(T / DT))
-    v = np.tile(V_D * np.array([np.cos(psi_d), np.sin(psi_d)]), (n, 1))
-    return v, np.zeros((n, 2)), np.full(n, psi_d)
-
-
-def gnss_phase(pattern, T_C, V_D, truth, wind, st):
-    """From the end of the lead-in to the boundary: pattern (or straight) + run-in, with GNSS. st: state from
-    lead_in (modified in place). Returns the state at the boundary with the observer samples and the AI log."""
-    _advance(st, gnss_reference(pattern, T_C, V_D, truth.psi_d), wind, st["t"], True)
-    st.update(t_h=st["t"] + T_C + T_RUN, T_pat=T_C + T_RUN)
+def pattern_arm(pattern, n_cycles, V_D, truth, wind, st):
+    """The proposed procedure from the first boundary crossing (end of the lead-in) to the second one: into the
+    denied zone, loss noticed, back out, pattern, approach. st: state from lead_in (modified in place).
+    Returns the state at the second crossing with the observer samples and the AI log."""
+    p, v, a, yaw, k_pat, k_app, D_out, T_C = _mission(pattern, n_cycles, V_D)
+    psi_d = truth.psi_d
+    d = np.array([np.cos(psi_d), np.sin(psi_d)])
+    ref = (_rot(p, psi_d), _rot(v, psi_d), _rot(a, psi_d), yaw + psi_d)
+    n = _advance(st, ref, wind, st["t"], boundary=(st["q"].p[:2].copy(), d), k_rec="gnss", k_stop=k_app)
+    st.update(t_h=st["t"] + n * DT, n_steps=n, D_out=D_out, T_C=T_C, T_pat=st["n_gnss"] / ai_mod.FS)
     return st
+
+
+def straight_arm(V_D, truth, wind, st, n_steps, k_rec):
+    """The vehicle that never turns back: straight on with GNSS for exactly the time the pattern arm needs, so
+    that both cross their boundary at the same wind time. Its AI log starts at the same moment as the other arm's."""
+    _advance(st, straight_reference(n_steps * DT, V_D, truth.psi_d), wind, st["t"], k_rec=k_rec)
+    st.update(t_h=st["t"] + n_steps * DT, T_pat=st["n_gnss"] / ai_mod.FS)
+    return st
+
+
+def ai_input(state, rec):
+    """Sensor log handed to the AI module: at most the last N_GNSS_MAX rows before the boundary (cut to a multiple
+    of N_BUCKET rows) plus everything since. Returns (log, seconds of GNSS data in it)."""
+    log, n = rec.array(), state["n_gnss"]
+    keep = min(n, ai_mod.N_GNSS_MAX) // ai_mod.N_BUCKET * ai_mod.N_BUCKET or n
+    return log[n - keep:], keep / ai_mod.FS
 
 
 def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND, stop=True, turn=None):
@@ -245,8 +380,9 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
                     R_mid = ekf.R
                 if k % 20 == 19:
                     rec.close(R_mid)
-                    if model is not None and (k + 1) % int(round(AI_PERIOD / DT)) == 0:
-                        th, sig, _ = model.run(rec.array(), tb + DT, state["T_pat"])
+                    if model is not None and (k + 1) % int(round(AI_PERIOD / DT)) == 0 and tb + DT <= AI_T_MAX:
+                        log, T_g = ai_input(state, rec)
+                        th, sig, _ = model.run(log, tb + DT, T_g)
                         ekf.fuse(THETA[:2], th[:2], AI_CORR * sig[:2] ** 2)
             if k % 10 == 9:
                 ekf.update_drag(a_m[:2])
@@ -285,7 +421,7 @@ def configure(method, state, obs, truth, wind, models):
         var = method[3:]
         m = models[{"1h": "1h", "noins": "noins"}.get(var, "full")]
         if var != "blind":
-            theta, sig, _ = m.run(state["rec"].array(), 0.0, state["T_pat"])
+            theta, sig, _ = m.run(*ai_input(state, state["rec"])[:1], 0.0, ai_input(state, state["rec"])[1])
             if var == "rep":
                 e.replace(THETA, theta, sig ** 2)
             else:
@@ -330,13 +466,18 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
     methods = spec["methods"]
     rows = []
     base = {k: spec[k] for k in ("flight_id", "pattern", "N_C", "V_D", "scale")}
-    T_C = pattern_time(spec["pattern"], spec["N_C"], spec["V_D"])        # S0 flies straight for this same time
-    t_h = T_LEAD_END + T_C + T_RUN                                        # wind time of the boundary crossing
-    base.update(T_C=T_C, case_id=case["id"], wind_kind=case["kind"], wind_set=case.get("set", "dryden"),
-                wind_day=case.get("day", ""), wind_start=info["wind_start"], intensity=case.get("intensity", ""),
+    # the pattern arm is always flown: it fixes the wind time of the (second) boundary crossing for both arms
+    try:
+        state = pattern_arm(spec["pattern"], spec["N_C"], spec["V_D"], truth, wind, copy.deepcopy(lead))
+    except RuntimeError as e:                                              # the wind is too strong to get back to the boundary
+        return [dict(base, case_id=case["id"], method="ERROR", error=str(e))]
+    t_h, T_C = state["t_h"], state["T_C"]
+    base.update(T_C=T_C, T_out=t_h - T_LEAD_END, D_out=state["D_out"], case_id=case["id"], wind_kind=case["kind"],
+                wind_set=case.get("set", "dryden"), wind_day=case.get("day", ""), wind_start=info["wind_start"],
+                intensity=case.get("intensity", ""),
                 wind_seen=int(case["kind"] == "measured" and case["day"] in SEEN_DAYS.get(case["set"], ())))
     w_h = wind.mean(t_h - 5, t_h + 5)[:2]
-    w_pat = series[int((t_h - T_C) * 10): int(t_h * 10), :2]
+    w_pat = series[int(T_LEAD_END * 10): int(t_h * 10), :2]
     base.update(wind_speed=float(np.linalg.norm(w_pat.mean(0))), wind_sigma=float(np.sqrt(w_pat.var(0).sum())),
                 wind_blind_change=float(np.linalg.norm(wind.mean(t_h + 55, t_h + 65)[:2] - w_h)))
 
@@ -357,12 +498,11 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
 
     straight = [m for m in methods if m in ("S0", "S0t", "S0a")]                  # never turn back: straight on to the boundary
     if straight:
-        st0 = gnss_phase("straight", T_C, spec["V_D"], truth, wind, copy.deepcopy(lead))
+        st0 = straight_arm(spec["V_D"], truth, wind, copy.deepcopy(lead), state["n_steps"], state["k_rec"])
         for m in straight:
             leg(m, st0, None)
     rest = [m for m in methods if m not in straight]
     if rest:
-        state = gnss_phase(spec["pattern"], T_C, spec["V_D"], truth, wind, copy.deepcopy(lead))
         obs = observer.solve(*state["obs_in"]) if "S2" in rest else None
         for m in rest:
             leg(m, state, obs)
@@ -373,22 +513,28 @@ T_TRAIN_BLIND = max(ai_mod.CUTS)
 
 
 def training_sample(seed):
-    """One training flight in Dryden wind: pattern with GNSS, then blind flight on the baseline filter.
-    Returns the raw sensor log (AI input) and the labels. The true wind is a label only, never an input."""
+    """One training flight in Dryden wind: the full procedure (or the straight arm), then blind flight on the
+    baseline filter. Returns the raw sensor log (AI input) and the labels. The true wind is a label only."""
     rng = np.random.default_rng([977, seed])
     case = {"kind": "dryden", "mean": float(rng.uniform(0, 10)), "intensity": float(rng.uniform(0.5, 2.0)), "id": seed}
     series, _ = make_wind(rng, case)
     wind = Wind(series)
     truth = Truth(rng, 1.0)
-    n_c = int(rng.choice([1, 2, 3]))
-    pattern = str(rng.choice(["sweep", "circle", "straight"]))             # straight: for the no-pattern arm S0a
-    V_D = float(rng.choice([5.0, 8.0, 11.0]))
-    T_C = pattern_time("sweep" if pattern == "straight" else pattern, n_c, V_D)
-    state = gnss_phase(pattern, T_C, V_D, truth, wind, lead_in(truth, wind, 1.0, T_lead=T_LEAD_TRAIN))
+    n_c = int(rng.choice([1, 2, 4]))
+    pattern = str(rng.choice(PATTERNS))
+    V_D = float(rng.choice([2.0, 5.0, 8.0, 11.0, 14.0]))
+    lead = lead_in(truth, wind, 1.0, T_lead=T_LEAD_TRAIN)
+    try:
+        state = pattern_arm(pattern, n_c, V_D, truth, wind, copy.deepcopy(lead))
+    except RuntimeError:                                                   # the wind is too strong to get back to the boundary
+        return None
+    if rng.random() < 1 / 6:                                               # the no-pattern arm (S0a) is trained too
+        state = straight_arm(V_D, truth, wind, lead, state["n_steps"], state["k_rec"])
     ekf, rec = state["ekf"].copy(), state["rec"]
     ekf.t = state["t_h"]
     blind_leg(state, ekf, wind, V_D, truth.psi_d, rec=rec, t_max=T_TRAIN_BLIND, stop=False)
+    log, T_g = ai_input(state, rec)
     w_lab = np.array([wind.mean(state["t_h"] + c - 2, state["t_h"] + c + 2)[:2] for c in ai_mod.CUTS])
-    return {"log": rec.array(), "n_pat": int(round((T_C + T_RUN) * ai_mod.FS)), "w_lab": w_lab.astype(np.float32),
+    return {"log": log, "n_pat": int(round(T_g * ai_mod.FS)), "w_lab": w_lab.astype(np.float32),
             "kb": np.concatenate([truth.k, truth.sensors.ba[:2]]).astype(np.float32),
             "mean": np.float32(case["mean"])}

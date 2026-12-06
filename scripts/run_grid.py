@@ -22,7 +22,7 @@ from sim import flight
 from sim.wind import Measured
 
 BASE = ["S0", "S1", "S0t", "S1t", "S2", "S4", "S1+w", "S5"]
-ABLATION = ["S1k", "S4-hand", "S4-blind", "S4-rep", "S4-1h", "S4-noins", "S1+kb"]
+ABLATION = ["S1k", "S4-hand", "S4-blind", "S4-rep", "S4-1h", "S4-noins", "S1+kb", "S5"]
 GRIDS = {
     # name: patterns, completed pattern cycles, blind speeds, sensor scales, Dryden (means, seeds), measured (split, starts per day)
     "small": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0],
@@ -32,18 +32,20 @@ GRIDS = {
     "noai": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0],
                  dryden=([2.0, 5.0, 8.0], 15), measured=("dev", 8),
                  base=["S0", "S1", "S0t", "S1t", "S2", "S1k", "S1+w", "S1+kb", "S5"]),
-    # final grid (docs/GRID_PLAN.md section 7): new Dryden cases, every usable measured day
-    "final": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0, 0.1, 0.01],
-                  scale_arm=dict(patterns=["sweep"], N_C=[3]),
-                  dryden=([2.0, 4.0, 6.0, 8.0, 10.0], 6), intensity=[0.5, 1.0, 2.0], id_base=300000,
-                  measured=("all", 24),
-                  base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"],
-                  ablation=dict(patterns=["sweep"], N_C=[3], V_D=[8.0])),
+    # final grid (docs/method): the five patterns, cycle counts and speeds agreed in docs/GRID_PLAN.md section 4,
+    # new Dryden cases, every usable measured day. The full oracle S5 runs to the technical time limit, so it is
+    # flown only in the component-study cell.
+    "final": dict(patterns=list(flight.PATTERNS), N_C=[1, 2, 4], V_D=[2.0, 5.0, 8.0, 11.0, 14.0], scale=[1.0, 0.1, 0.01],
+                  scale_arm=dict(patterns=["sweep"], N_C=[2]),
+                  dryden=([2.0, 4.0, 6.0, 8.0, 10.0], 3), intensity=[0.5, 1.0, 2.0], id_base=300000,
+                  measured=("all", 12),
+                  base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
+                  ablation=dict(patterns=["sweep"], N_C=[2], V_D=[8.0])),
     # two flights with every method of the final grid: end-to-end check of the pipeline and of the report
-    "check": dict(patterns=["sweep"], N_C=[3], V_D=[8.0], scale=[1.0, 0.1], scale_arm=dict(patterns=["sweep"], N_C=[3]),
+    "check": dict(patterns=["sweep", "hover"], N_C=[2], V_D=[8.0], scale=[1.0, 0.1], scale_arm=dict(patterns=["sweep"], N_C=[2]),
                   dryden=([5.0], 1), id_base=900000, measured=("all", 0),
-                  base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"],
-                  ablation=dict(patterns=["sweep"], N_C=[3], V_D=[8.0])),
+                  base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
+                  ablation=dict(patterns=["sweep"], N_C=[2], V_D=[8.0])),
 }
 
 
@@ -74,7 +76,7 @@ def plan(grid, measured):
         if scale != 1.0 and arm and not (pattern in arm["patterns"] and N_C in arm["N_C"]):
             continue
         extra = ab and scale == 1.0 and pattern in ab["patterns"] and N_C in ab["N_C"] and V_D in ab["V_D"]
-        specs.append(dict(case=case, pattern=pattern, N_C=N_C, V_D=V_D, scale=scale, methods=g.get("base", BASE) + (ABLATION if extra else [])))
+        specs.append(dict(case=case, pattern=pattern, N_C=N_C, V_D=V_D, scale=scale, methods=g.get("base", BASE) + ([m for m in ABLATION if m not in g.get("base", BASE)] if extra else [])))
     for i, s in enumerate(specs):
         s["flight_id"] = i
     groups = {}
@@ -116,8 +118,8 @@ def smoke():
     assert T["S5"] >= max(T.values()) - 1e-6, f"oracle must stay inside longest: {T}"
     ideal = dict(spec, scale=0.01, case={"kind": "dryden", "mean": 4.0, "intensity": 1e-6, "id": 2}, methods=["S2"])
     r = flight.run_flight(ideal)[0]
-    assert r["cens100"] == 1 and r["err_w"] < 0.05 and r["err_k"] < 0.01, f"near-ideal case must reach the time limit: {r}"
-    print(f"smoke OK: deterministic, oracle best {L}, ideal case censored; {dt:.1f} s per 5-method flight")
+    assert r["t100"] > 400 and r["err_w"] < 0.05 and r["err_k"] < 0.01, f"near-ideal case must stay inside for a long time: {r}"
+    print(f"smoke OK: deterministic, oracle best {L}, ideal case inside for {r['t100']:.0f} s; {dt:.1f} s per 5-method flight")
 
 
 if __name__ == "__main__":
