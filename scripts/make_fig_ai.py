@@ -13,8 +13,8 @@ OUT = pathlib.Path(__file__).parent.parent / "docs" / "figures"
 C_IN, C_CONV, C_VEC, C_SIDE, C_ON, C_OFF = "#9ecae1", "#a1d99b", "#74c476", "#fdd0a2", "#fd8d3c", "#e6e6e6"
 C_D, C_S, C_Q, EDGE = "#bcbddc", "#9e9ac8", "#756bb1", "#404040"
 
-fig, ax = plt.subplots(figsize=(11.5, 4.3))
-ax.set_xlim(0, 11.5); ax.set_ylim(0, 4.3); ax.axis("off"); ax.set_aspect("equal")
+fig, ax = plt.subplots(figsize=(14.0, 4.3))
+ax.set_xlim(0, 14.0); ax.set_ylim(0, 4.3); ax.axis("off"); ax.set_aspect("equal")
 YC = 2.45                                                   # trục giữa của luồng chính
 
 
@@ -72,7 +72,7 @@ ax.text(X0 + WB / 2, YC + 1.44, r"9 nhánh FC $78 \to 32 \to 13$", ha="center", 
 below(X0 + WB / 2, "Mỗi nhánh một dải gió\n(2 957 tham số)", fontweight="bold")
 
 # --- trộn hai nhánh kề ---
-XS = 8.45
+XS = 8.95
 ax.add_patch(Circle((XS, YC - 0.05), 0.17, fc="white", ec=EDGE, lw=1.0))
 ax.text(XS, YC - 0.05, r"$\Sigma$", ha="center", va="center", fontsize=10)
 arrow((X0 + WB + 0.03, tops[3]), (XS - 0.16, YC + 0.02), r"$\alpha_4 = 0{,}7$", dy=0.07)
@@ -81,10 +81,10 @@ ax.add_patch(FancyBboxPatch((XS - 0.55, 0.62), 1.1, 0.42, boxstyle="round,pad=0,
 ax.text(XS, 0.83, r"$W = 4{,}3$ m/s", ha="center", va="center", fontsize=8.5)
 arrow((XS, 1.06), (XS, YC - 0.24))
 ax.text(XS + 0.08, 1.55, "chọn nhánh", ha="left", va="center", fontsize=7.5)
-below(XS, "Tốc độ gió\ndo Khối 1 suy ra")
+below(XS, "Tốc độ gió ước lượng\nbay hình: Khối 1\nbay mù: bộ lọc")
 
 # --- đầu ra 13 số ---
-XO = 9.45
+XO = 9.95
 arrow((XS + 0.18, YC - 0.05), (XO - 0.04, YC - 0.05))
 for y0, h, col, lab in ((YC + 0.07, 0.72, C_D, r"$\Delta$ (6): dịch nghiệm của Khối 1"), (YC - 0.65, 0.72, C_S, r"$s$ (6): nới độ bất định"),
                         (YC - 0.77, 0.12, C_Q, r"$q$ (1): tốc độ đổi của gió")):
@@ -93,7 +93,18 @@ ax.text(XO + 0.3, YC + 0.43, r"$\Delta$  (6 số)" + "\ndịch nghiệm Khối 1
 ax.text(XO + 0.3, YC - 0.25, r"$s$  (6 số)" + "\nnới độ bất định", ha="left", va="center", fontsize=8)
 ax.text(XO + 0.3, YC - 0.85, r"$q$  (1 số)" + "\ntốc độ đổi của gió", ha="left", va="center", fontsize=8)
 ax.text(XO + 0.08, YC + 0.86, "13", ha="center", va="bottom")
-below(XO + 0.7, "Ra: nạp vào bộ lọc\ntrước khi bay mù", fontweight="bold")
+below(XO + 0.7, "Ra (13 số)", fontweight="bold")
+
+# --- bộ lọc lúc bay mù và vòng chọn lại nhánh ---
+XF, WF = 12.75, 1.0
+ax.add_patch(FancyBboxPatch((XF, YC - 1.15), WF, 1.95, boxstyle="round,pad=0,rounding_size=0.1", fc=C_IN, ec=EDGE, lw=0.8))
+ax.text(XF + WF / 2, YC - 0.17, "Bộ lọc\n(bay mù)", ha="center", va="center", fontsize=9, fontweight="bold")
+arrow((11.75, YC + 0.10), (XF - 0.04, YC + 0.10), r"$\Delta,\ s$" + "\nmột lần", dy=0.05)
+arrow((11.75, YC - 0.85), (XF - 0.04, YC - 0.85), r"$q$" + "\nliên tục", dy=0.05)
+ax.plot([XF + WF / 2, XF + WF / 2, XS + 0.75], [YC - 1.15, 0.83, 0.83], color=EDGE, lw=0.9, ls=(0, (4, 3)))
+arrow((XS + 0.75, 0.83), (XS + 0.57, 0.83))
+ax.text(11.3, 0.90, r"gió ước lượng $\hat{w}(t)$" + " → chọn lại nhánh", ha="center", va="bottom", fontsize=7.5)
+below(XF + WF / 2, "Dùng khi bay mù", fontweight="bold")
 
 OUT.mkdir(exist_ok=True)
 fig.savefig(OUT / "ai_architecture.pdf", bbox_inches="tight", pad_inches=0.05)
