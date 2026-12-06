@@ -1,11 +1,11 @@
-"""Thống kê các file gió đã nén: in bảng markdown theo ngày và theo bộ."""
+"""Statistics of the compressed wind files: prints a markdown table per day and per set."""
 import pathlib
 import sys
 
 import numpy as np
 
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "data/wind")
-print("| Bộ | Ngày | Hợp lệ % | TB 10 phút: trung vị | p90 | lớn nhất | Giật lớn nhất | Cường độ rối trung vị |")
+print("| Set | Day | Valid % | 10-min mean: median | p90 | max | Max gust | Median turbulence intensity |")
 print("|---|---|---|---|---|---|---|---|")
 for sd in sorted(p for p in root.iterdir() if p.is_dir()):
     allm = []
@@ -26,5 +26,5 @@ for sd in sorted(p for p in root.iterdir() if p.is_dir()):
               f"{m.max():.2f} | {np.nanmax(sp):.2f} | {np.median(s / np.maximum(m, 0.1)):.2f} |")
     if allm and len(np.concatenate(allm)):
         a = np.concatenate(allm)
-        print(f"| **{sd.name}** | **{len(allm)} ngày, {len(a)} khoảng 10 phút** | | **{np.median(a):.2f}** | **{np.percentile(a, 90):.2f}** | "
-              f"**{a.max():.2f}** | | nhẹ <3: {100 * (a < 3).mean():.0f} %, vừa 3–6: {100 * ((a >= 3) & (a < 6)).mean():.0f} %, mạnh ≥6: {100 * (a >= 6).mean():.0f} % |")
+        print(f"| **{sd.name}** | **{len(allm)} days, {len(a)} 10-min intervals** | | **{np.median(a):.2f}** | **{np.percentile(a, 90):.2f}** | "
+              f"**{a.max():.2f}** | | light <3: {100 * (a < 3).mean():.0f} %, moderate 3–6: {100 * ((a >= 3) & (a < 6)).mean():.0f} %, strong ≥6: {100 * (a >= 6).mean():.0f} % |")

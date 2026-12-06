@@ -1,67 +1,67 @@
-# Cấu hình UAV và cảm biến.
-# Mỗi giá trị có trường "src": mã nguồn trong refs/README.md, hoặc "design" nếu là lựa chọn của nghiên cứu.
-# Trạng thái kiểm tra từng nguồn: docs/CONFIG_CHECK.md.
+# UAV and sensor configuration.
+# Each value has a "src" field: a source code from refs/README.md, or "design" if it is a choice made by this study.
+# Verification status of each source: docs/CONFIG_CHECK.md.
 
 [constants]
-g = 9.80665            # m/s^2, trọng trường chuẩn
+g = 9.80665            # m/s^2, standard gravity
 
-[airframe]             # khung SK8, quadrotor
+[airframe]             # SK8 airframe, quadrotor
 name = "SK8"
-mass = 7.910           # kg, src CB Bảng II
-motor_to_motor = 1.0414  # m, src CB Bảng II (hiểu là đường chéo khung X: design)
-layout = "X"           # design, CB không nêu
-inertia_kgm2 = [0.35, 0.35, 0.60]   # design: ƯỚC LƯỢNG (4 cụm động cơ ~0,4 kg ở cuối tay 0,52 m + thân), CB không nêu
+mass = 7.910           # kg, src CB Table II
+motor_to_motor = 1.0414  # m, src CB Table II (read as the diagonal of the X frame: design)
+layout = "X"           # design, not stated in CB
+inertia_kgm2 = [0.35, 0.35, 0.60]   # design: ESTIMATE (4 motor assemblies ~0.4 kg at the end of 0.52 m arms + body), not stated in CB
 
-[drag]                 # lực cản thân, hệ trục thân, F = -D2 * |v_air| * v_air
-D2 = [0.36, 0.28, 0.35]        # N s^2/m^2, src CB mục IV-B, khớp bậc hai
-D1_linear_fit = [2.74, 1.44, 2.67]  # N s/m, src CB mục IV-B, khớp tuyến tính (trường hợp độ nhạy)
-truth_vs_model_rel = 0.15      # design: bộ ước lượng không biết đúng D2, lệch tới 15 %
+[drag]                 # body drag, body axes, F = -D2 * |v_air| * v_air
+D2 = [0.36, 0.28, 0.35]        # N s^2/m^2, src CB section IV-B, quadratic fit
+D1_linear_fit = [2.74, 1.44, 2.67]  # N s/m, src CB section IV-B, linear fit (sensitivity case)
+truth_vs_model_rel = 0.15      # design: the estimator does not know D2 exactly, off by up to 15 %
 
-[rotor]                # T-Motor MN505-S KV320, cánh P20x6, 24 V; src TM
+[rotor]                # T-Motor MN505-S KV320, P20x6 propeller, 24 V; src TM
 throttle = [0.40, 0.42, 0.44, 0.46, 0.48, 0.50, 0.52, 0.54, 0.56, 0.58, 0.60, 0.62, 0.64, 0.66, 0.68, 0.70, 0.75, 0.80, 0.90, 1.00]
 thrust_gf = [1068, 1151, 1264, 1357, 1454, 1543, 1666, 1804, 1975, 2082, 2178, 2311, 2486, 2659, 2765, 2921, 3376, 3767, 4514, 5372]
 torque_Nm = [0.16, 0.17, 0.20, 0.22, 0.24, 0.26, 0.29, 0.32, 0.35, 0.38, 0.41, 0.44, 0.47, 0.51, 0.53, 0.57, 0.65, 0.73, 0.91, 1.10]
-time_constant_s = 0.05              # design: ước lượng cho cánh 20 inch, chưa có nguồn
+time_constant_s = 0.05              # design: estimate for a 20 inch propeller, no source yet
 rpm = [2729, 2828, 2947, 3069, 3189, 3286, 3410, 3559, 3705, 3818, 3938, 4050, 4151, 4308, 4407, 4611, 4973, 5230, 5698, 6276]
 
 [imu]                  # ICM-20689 (Pixhawk 4); src ICM
-rate_hz = 200                      # src CB Bảng II
-gyro_noise_dps_rtHz = 0.006        # Bảng 1
-gyro_bias_dps = 5.0                # Bảng 1, dung sai ban đầu +/-
-gyro_tempco_dps_per_C = 0.05       # Bảng 1
-gyro_scale = 0.02                  # Bảng 1
-gyro_cross_axis = 0.02             # Bảng 1
-acc_noise_ug_rtHz = 150            # Bảng 2
-acc_bias_mg = 80                   # Bảng 2, dung sai ban đầu +/-
-acc_tempco_mg_per_C = 0.75         # Bảng 2
-acc_scale = 0.02                   # Bảng 2
-acc_cross_axis = 0.02              # Bảng 2
+rate_hz = 200                      # src CB Table II
+gyro_noise_dps_rtHz = 0.006        # Table 1
+gyro_bias_dps = 5.0                # Table 1, initial tolerance +/-
+gyro_tempco_dps_per_C = 0.05       # Table 1
+gyro_scale = 0.02                  # Table 1
+gyro_cross_axis = 0.02             # Table 1
+acc_noise_ug_rtHz = 150            # Table 2
+acc_bias_mg = 80                   # Table 2, initial tolerance +/-
+acc_tempco_mg_per_C = 0.75         # Table 2
+acc_scale = 0.02                   # Table 2
+acc_cross_axis = 0.02              # Table 2
 
 [mag]                  # IST8310; src IST
 rate_hz = 200
 lsb_uT = 0.3
-field_uT = 50.0                    # design, giữa khoảng 25-65 uT của WMM
+field_uT = 50.0                    # design, middle of the WMM range 25-65 uT
 inclination_deg = 30.0             # design
-heading_noise_deg = 1.0            # design, chưa có nguồn đo trên quadrotor đang bay
+heading_noise_deg = 1.0            # design, no measured source for a quadrotor in flight
 
 [baro]                 # MS5611; src MS
 rate_hz = 20                       # design
 noise_pa = 1.2
-bias_pa = 150                      # +/-1,5 mbar
+bias_pa = 150                      # +/-1.5 mbar
 
 [gnss]                 # u-blox NEO-M8N; src UBX
 rate_hz = 5
-cep_m = 2.5                        # Bảng 1, ngang, GPS + GLONASS
-white_frac = 0.3                   # design, datasheet không tách
+cep_m = 2.5                        # Table 1, horizontal, GPS + GLONASS
+white_frac = 0.3                   # design, not separated in the datasheet
 corr_time_s = 60                   # design
-vel_sigma_mps = 0.05               # src Wetz 2021 Bảng B1 (tạm), cần đối chiếu datasheet
+vel_sigma_mps = 0.05               # src Wetz 2021 Table B1 (provisional), to be checked against the datasheet
 
-[sensor_error_cases]   # hệ số nhân lên mọi sai số cảm biến; design
+[sensor_error_cases]   # multiplier applied to every sensor error; design
 nominal = 1.0
 reduced = 0.1
 near_ideal = 0.01
 
 [flight]
-speed_grid_mps = [2.0, 5.0, 8.0, 11.0, 14.0]   # design: từ 2 m/s tới gần v_max
-airspeed_max_mps = 14.7            # tính: nghiêng 45 độ với D2 trục x (scripts/check_config.py)
-tilt_max_deg = 45                  # src PX4 MPC_TILTMAX_AIR mặc định
+speed_grid_mps = [2.0, 5.0, 8.0, 11.0, 14.0]   # design: from 2 m/s to near v_max
+airspeed_max_mps = 14.7            # computed: 45 degree tilt with x-axis D2 (scripts/check_config.py)
+tilt_max_deg = 45                  # src PX4 MPC_TILTMAX_AIR default

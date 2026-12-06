@@ -1,7 +1,11 @@
-__pycache__/
+refs/*.pdf
 *.pyc
-.venv/
-data/raw/
-*.pdf
 .DS_Store
+.venv/
+__pycache__/
 data/
+data/raw/
+models/
+report.md
+results/
+train/

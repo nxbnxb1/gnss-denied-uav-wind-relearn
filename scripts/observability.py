@@ -1,62 +1,63 @@
-"""Cận Cramér–Rao cho pha C: mỗi hình bay cho bao nhiêu thông tin về gió, hệ số cản, độ lệch gia tốc kế,
-và sai số đó thành tốc độ trôi bao nhiêu khi bay mù ở pha D. Công thức: docs/OBSERVER.md mục 2–4.
+"""Cramér–Rao bound for the pattern phase: how much information each flight pattern gives about the wind, the drag
+coefficients and the accelerometer bias, and how much drift rate that error becomes during blind flight in the blind phase.
+Formulas: docs/OBSERVER.md sections 2–4.
 
-Đây là cận lý thuyết với gió nền hằng và lực cản tuyến tính, KHÔNG phải kết quả mô phỏng.
-Dùng: python scripts/observability.py
+This is a theoretical bound with constant mean wind and linear drag, NOT a simulation result.
+Usage: python scripts/observability.py
 """
 import numpy as np
 
-# --- tham số (config/uav.toml; các giá trị "giả định" chưa có nguồn, xem docs/OBSERVER.md) ----
+# --- parameters (config/uav.toml; values marked "assumed" have no source yet, see docs/OBSERVER.md) ----
 M = 7.910
-C_TRUE = np.array([2.74, 1.44]) / M      # 1/s, lực cản tuyến tính trục thân x, y chia khối lượng
-SIG_GUST = 1.0                           # m/s, độ lệch chuẩn gió giật (giả định)
-TAU_GUST = 10.0                          # s, thời gian tương quan của gió giật (giả định)
-SIG_VGNSS = 0.05                         # m/s, sai số vận tốc GNSS NEO-M8N (Wetz 2021, Bảng B1)
-SIG_ACC = 0.02                           # m/s^2, nhiễu gia tốc kế sau lọc (giả định, nhỏ)
-PRIOR = np.array([10, 10, 0.3 * C_TRUE[0], 0.3 * C_TRUE[1], 0.8, 0.8])    # sigma tiên nghiệm: gió, c, b (b gồm cả lệch góc lắp, Wetz 2021)
-FS = 5.0                                 # Hz, tần số mẫu của pha C
-V_IN, W_HALF = 5.0, 50.0                 # tốc độ bay vào; nửa bề rộng hành lang (W = 100 m)
+C_TRUE = np.array([2.74, 1.44]) / M      # 1/s, linear drag along body axes x, y divided by mass
+SIG_GUST = 1.0                           # m/s, gust standard deviation (assumed)
+TAU_GUST = 10.0                          # s, gust correlation time (assumed)
+SIG_VGNSS = 0.05                         # m/s, GNSS velocity error of the NEO-M8N (Wetz 2021, Table B1)
+SIG_ACC = 0.02                           # m/s^2, accelerometer noise after filtering (assumed, small)
+PRIOR = np.array([10, 10, 0.3 * C_TRUE[0], 0.3 * C_TRUE[1], 0.8, 0.8])    # prior sigma: wind, c, b (b includes mounting misalignment, Wetz 2021)
+FS = 5.0                                 # Hz, sample rate of the pattern phase
+V_IN, W_HALF = 5.0, 50.0                 # inbound speed; corridor half-width (W = 100 m)
 G0 = 9.81
-D2X = 0.36                               # N s^2/m^2, cản bậc hai trục x (config/uav.toml), dùng để kiểm tra góc nghiêng
-TILT_MAX = np.deg2rad(45)                # PX4 MPC_TILTMAX_AIR mặc định
-A_HOR = 3.0                              # m/s^2, gia tốc ngang tối đa khi bay tự động (PX4 MPC_ACC_HOR mặc định)
-A_TURN = 2.0                             # m/s^2, gia tốc hướng tâm dùng khi lượn
+D2X = 0.36                               # N s^2/m^2, quadratic drag along x (config/uav.toml), used for the tilt check
+TILT_MAX = np.deg2rad(45)                # PX4 MPC_TILTMAX_AIR default
+A_HOR = 3.0                              # m/s^2, maximum horizontal acceleration in autonomous flight (PX4 MPC_ACC_HOR default)
+A_TURN = 2.0                             # m/s^2, centripetal acceleration used when turning
 
 
 def rot(psi):
-    """Thân -> đất (chỉ xoay quanh trục đứng)."""
+    """Body -> earth (rotation about the vertical axis only)."""
     c, s = np.cos(psi), np.sin(psi)
     return np.array([[c, -s], [s, c]])
 
 
 def pattern(name, T, V=5.0, R=40.0, yaw_rate=np.deg2rad(30)):
-    """Trả về t, vận tốc đất v (n,2), hướng mũi psi (n)."""
+    """Return t, ground velocity v (n,2), nose heading psi (n)."""
     t = np.arange(0, T, 1 / FS)
     om = V / R
-    if name == "thẳng, giữ hướng":
+    if name == "straight, fixed heading":
         v, psi = np.tile([V, 0.0], (len(t), 1)), np.zeros_like(t)
-    elif name == "treo + xoay mũi":
+    elif name == "hover + yaw":
         v, psi = np.zeros((len(t), 2)), yaw_rate * t
-    elif name == "tròn, mũi theo tiếp tuyến":
+    elif name == "circle, nose along tangent":
         psi = om * t
         v = V * np.stack([np.cos(psi), np.sin(psi)], 1)
-    elif name == "tròn, mũi giữ nguyên":
+    elif name == "circle, fixed nose":
         v, psi = V * np.stack([np.cos(om * t), np.sin(om * t)], 1), np.zeros_like(t)
-    elif name == "số tám + quét mũi":
-        ph = om * t                       # lemniscate Gerono, quét mũi ±180 độ
+    elif name == "figure-eight + yaw sweep":
+        ph = om * t                       # lemniscate of Gerono, nose sweeps ±180 deg
         v = V * np.stack([np.cos(ph), np.cos(2 * ph)], 1) / np.sqrt(2)
         psi = np.pi * np.sin(yaw_rate / np.pi * t)
-    elif name == "vuông, mũi theo cạnh":
+    elif name == "square, nose along side":
         k = (np.floor(t * V / (2 * R)) % 4).astype(int)
         psi = k * np.pi / 2
         v = V * np.stack([np.cos(psi), np.sin(psi)], 1)
-    elif name == "đi-về 2 đường vuông góc, 3 tốc độ":
-        leg = 20.0                        # mỗi chặng 20 s: hướng 0,180,90,270 x tốc độ 2,5,8
+    elif name == "out-and-back on 2 perpendicular lines, 3 speeds":
+        leg = 20.0                        # each leg 20 s: headings 0,180,90,270 x speeds 2,5,8
         k = np.floor(t / leg).astype(int)
         psi = np.array([0, np.pi, np.pi / 2, -np.pi / 2])[k % 4]
         sp = np.array([2.0, 5.0, 8.0])[(k // 4) % 3]
         v = sp[:, None] * np.stack([np.cos(psi), np.sin(psi)], 1)
-    elif name == "lượn quét tốc độ":
+    elif name == "speed sweep":
         return sweep(T, 2.0, V)
     else:
         raise ValueError(name)
@@ -64,8 +65,8 @@ def pattern(name, T, V=5.0, R=40.0, yaw_rate=np.deg2rad(30)):
 
 
 def sweep(T, v_lo, v_hi, period=40.0, FS=FS):
-    """Lượn vòng, mũi theo tiếp tuyến, tốc độ dao động hình sin giữa v_lo và v_hi.
-    Tốc độ quay hướng = A_TURN / V nên gia tốc hướng tâm luôn bằng A_TURN: chậm thì vòng hẹp, nhanh thì vòng rộng."""
+    """Turning loops, nose along tangent, speed oscillating sinusoidally between v_lo and v_hi.
+    Heading rate = A_TURN / V so the centripetal acceleration always equals A_TURN: tight loops when slow, wide loops when fast."""
     t = np.arange(0, T, 1 / FS)
     V = (v_hi + v_lo) / 2 - (v_hi - v_lo) / 2 * np.cos(2 * np.pi * t / period)
     psi = np.cumsum(A_TURN / V) / FS
@@ -73,8 +74,8 @@ def sweep(T, v_lo, v_hi, period=40.0, FS=FS):
 
 
 def physics(v, w):
-    """Kiểm tra vật lí của một quỹ đạo: gia tốc ngang lớn nhất, góc nghiêng lớn nhất [độ], tốc độ khí lớn nhất,
-    bề rộng vùng bay [m]. Góc nghiêng: lực đẩy ngang = m*a + lực cản bậc hai, lực đẩy đứng = m*g."""
+    """Physics check of a trajectory: maximum horizontal acceleration, maximum tilt [deg], maximum airspeed,
+    width of the flight area [m]. Tilt: horizontal thrust = m*a + quadratic drag, vertical thrust = m*g."""
     a = np.gradient(v, 1 / FS, axis=0)
     u = v - w
     un = np.linalg.norm(u, axis=1)
@@ -85,7 +86,7 @@ def physics(v, w):
 
 
 def sweep_feasible(T, w, v_lo=2.0, v_top=14.0):
-    """Hạ tốc độ đỉnh cho tới khi cả quỹ đạo nằm trong giới hạn nghiêng và gia tốc."""
+    """Lower the peak speed until the whole trajectory is within the tilt and acceleration limits."""
     v_hi = v_top
     while v_hi > v_lo + 1:
         t, v, psi = sweep(T, v_lo, v_hi)
@@ -93,14 +94,14 @@ def sweep_feasible(T, w, v_lo=2.0, v_top=14.0):
         if a <= A_HOR and tilt <= np.degrees(TILT_MAX):
             return v_hi, t, v, psi
         v_hi -= 0.5
-    raise ValueError("gió quá mạnh")
+    raise ValueError("wind too strong")
 
 
 def fisher(v, psi, w):
-    """Ma trận thông tin của theta = [wN, wE, cx, cy, bx, by] từ phép đo a = -C R^T (v - w) + b."""
+    """Information matrix of theta = [wN, wE, cx, cy, bx, by] from the measurement a = -C R^T (v - w) + b."""
     C = np.diag(C_TRUE)
-    # nhiễu tương đương mỗi mẫu: gió giật và sai số vận tốc GNSS đi qua C; gió giật tương quan TAU_GUST,
-    # nên số mẫu độc lập giảm 2*TAU_GUST*FS lần
+    # equivalent noise per sample: gusts and GNSS velocity error pass through C; gusts are correlated over TAU_GUST,
+    # so the number of independent samples is reduced by a factor of 2*TAU_GUST*FS
     var = (C_TRUE ** 2) * (SIG_GUST ** 2 * max(1.0, 2 * TAU_GUST * FS) + SIG_VGNSS ** 2) + SIG_ACC ** 2
     J = np.diag(1 / PRIOR ** 2)
     for vk, pk in zip(v, psi):
@@ -112,7 +113,7 @@ def fisher(v, psi, w):
 
 
 def drift(J, w):
-    """Tốc độ trôi RMS [m/s] ở pha D, trung bình theo hướng bay vào: dv = dw + R(C^-1 db - diag(u/c) dc)."""
+    """RMS drift rate [m/s] in the blind phase, averaged over inbound heading: dv = dw + R(C^-1 db - diag(u/c) dc)."""
     P = np.linalg.inv(J)
     out = []
     for psi in np.linspace(0, 2 * np.pi, 16, endpoint=False):
@@ -123,13 +124,13 @@ def drift(J, w):
     return np.sqrt(np.mean(out)), np.sqrt(np.diag(P))
 
 
-NAMES = ["thẳng, giữ hướng", "treo + xoay mũi", "vuông, mũi theo cạnh", "tròn, mũi giữ nguyên",
-         "tròn, mũi theo tiếp tuyến", "số tám + quét mũi", "đi-về 2 đường vuông góc, 3 tốc độ"]
+NAMES = ["straight, fixed heading", "hover + yaw", "square, nose along side", "circle, fixed nose",
+         "circle, nose along tangent", "figure-eight + yaw sweep", "out-and-back on 2 perpendicular lines, 3 speeds"]
 
 if __name__ == "__main__":
-    w = 5.0 * np.array([np.cos(np.deg2rad(40)), np.sin(np.deg2rad(40))])   # gió nền 5 m/s
-    print("Gió nền 5 m/s; cận dưới của sai số (1 sigma) sau pha C dài T, và hệ quả ở pha D (W = 100 m, 5 m/s)\n")
-    print("| Hình bay | T [s] | σ gió [m/s] | σ cx/cx | σ bx [m/s²] | trôi [m/s] | L* dự đoán [m] |")
+    w = 5.0 * np.array([np.cos(np.deg2rad(40)), np.sin(np.deg2rad(40))])   # mean wind 5 m/s
+    print("Mean wind 5 m/s; lower bound on the error (1 sigma) after a pattern phase of length T, and the consequence in the blind phase (W = 100 m, 5 m/s)\n")
+    print("| Pattern | T [s] | σ wind [m/s] | σ cx/cx | σ bx [m/s²] | drift [m/s] | predicted L* [m] |")
     print("|---|---|---|---|---|---|---|")
     for n in NAMES:
         for T in (30, 60, 120, 300):

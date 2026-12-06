@@ -1,0 +1,37 @@
+"""Generate training samples for the AI module: pattern-only flights in Dryden wind (never measured wind).
+Usage: python scripts/gen_train.py --n 3000 --shard 0 --of 20 --out train/shard_00.npz"""
+import argparse
+import multiprocessing as mp
+import os
+import pathlib
+import sys
+
+import numpy as np
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
+from sim import flight
+
+N_MAX = 600                                    # longest sequence: 120 s at 5 Hz
+
+
+def one(seed):
+    s = flight.training_sample(seed)
+    seq = np.zeros((N_MAX, 6), np.float32)
+    seq[: len(s["seq"])] = s["seq"]
+    return seq, len(s["seq"]), s["side"], s["theta"], s["P"], s["kb"], s["w_lab"], s["mean"], seed
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n", type=int, default=3000)
+    ap.add_argument("--shard", type=int, default=0)
+    ap.add_argument("--of", type=int, default=1)
+    ap.add_argument("--out", default="train/shard.npz")
+    a = ap.parse_args()
+    seeds = list(range(a.n))[a.shard:: a.of]
+    with mp.Pool(os.cpu_count()) as pool:
+        res = pool.map(one, seeds, chunksize=4)
+    keys = ("seq", "n", "side", "theta", "P", "kb", "w_lab", "mean", "seed")
+    pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(a.out, **{k: np.array([r[i] for r in res]) for i, k in enumerate(keys)})
+    print(f"wrote {len(res)} samples to {a.out}")

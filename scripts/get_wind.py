@@ -1,18 +1,18 @@
-"""Tải 3 bộ gió đo thật, chọn ngẫu nhiên một số ngày (hạt giống cố định) và nén gọn.
+"""Download 3 real measured wind sets, pick some days at random (fixed seed) and store them compactly.
 
-Bộ:   motus    MoTUS, EPFL Lausanne, đô thị, máy đo 7, 20 Hz          Zenodo 1033386
-      hartheim Hartheim DE-Har, trên tán rừng, 27 m, 20 Hz (năm 2025)  Zenodo 18709856
-      piano    PIANO EC_Centre, mái nhà Innsbruck, 42,8 m, 10 Hz       Zenodo 5795431
-Tất cả CC BY 4.0. Chi tiết: docs/WIND_DATA.md.
+Sets: motus    MoTUS, EPFL Lausanne, urban, anemometer 7, 20 Hz       Zenodo 1033386
+      hartheim Hartheim DE-Har, above forest canopy, 27 m, 20 Hz (2025) Zenodo 18709856
+      piano    PIANO EC_Centre, Innsbruck rooftop, 42.8 m, 10 Hz      Zenodo 5795431
+All CC BY 4.0. Details: docs/WIND_DATA.md.
 
-Dùng: python scripts/get_wind.py [motus hartheim piano] [--out data/wind]
-Biến môi trường WIND_MAX_FILES=n: chỉ xử lý n file nguồn đầu của mỗi ngày (để thử nhanh).
+Usage: python scripts/get_wind.py [motus hartheim piano] [--out data/wind]
+Environment variable WIND_MAX_FILES=n: process only the first n source files of each day (for a quick test).
 
-Kết quả: <out>/<bộ>/<yyyy-mm-dd>.npz
-  ned_cms  int16 (86400*fs, 3): gió thổi VỀ bắc, đông, xuống [cm/s] trên lưới thời gian đều UTC;
-           ô thiếu = -32768
-  fs       tần số lấy mẫu [Hz]
-Hướng tuyệt đối dựa trên góc lắp do nơi công bố ghi; thí nghiệm không phụ thuộc hướng tuyệt đối.
+Output: <out>/<set>/<yyyy-mm-dd>.npz
+  ned_cms  int16 (86400*fs, 3): wind blowing TOWARDS north, east, down [cm/s] on a uniform UTC time grid;
+           missing cell = -32768
+  fs       sampling rate [Hz]
+The absolute direction relies on the mounting angle stated by the publisher; the experiments do not depend on the absolute direction.
 """
 import argparse
 import datetime as dt
@@ -32,14 +32,14 @@ import zlib
 import numpy as np
 
 SEED = 20261206
-N_DAYS = {"motus": 10, "piano": 10, "hartheim": 10}   # hartheim: 2 tháng x 5 ngày
+N_DAYS = {"motus": 10, "piano": 10, "hartheim": 10}   # hartheim: 2 months x 5 days
 MISSING = -32768
 MAXF = int(os.environ.get("WIND_MAX_FILES", "0"))
 Z = "https://zenodo.org/api/records/{}/files/{}/content"
 
 
 def fetch(url, headers=None, tries=14):
-    """urlopen có thử lại: Zenodo thỉnh thoảng trả lỗi 5xx hoặc 429."""
+    """urlopen with retries: Zenodo occasionally returns 5xx or 429 errors."""
     import time
     for k in range(tries):
         try:
@@ -47,7 +47,7 @@ def fetch(url, headers=None, tries=14):
         except Exception as e:                      # noqa: BLE001
             if k == tries - 1:
                 raise
-            print(f"  thử lại ({k + 1}) sau lỗi: {e}", flush=True)
+            print(f"  retry ({k + 1}) after error: {e}", flush=True)
             time.sleep(min(300, 5 * 2 ** k))
 
 
@@ -56,7 +56,7 @@ def grid(fs):
 
 
 def put(g, idx, ned):
-    """Ghi các mẫu (m/s) vào lưới tại chỉ số idx; bỏ mẫu hỏng hoặc ngoài ngày."""
+    """Write samples (m/s) into the grid at indices idx; drop bad samples and samples outside the day."""
     idx = np.asarray(idx)
     ned = np.asarray(ned, dtype=float)
     ok = (idx >= 0) & (idx < len(g)) & np.isfinite(ned).all(axis=1) & (np.abs(ned) < 100).all(axis=1)
@@ -64,7 +64,7 @@ def put(g, idx, ned):
 
 
 def csat_to_ned(u, v, w, azimuth_deg):
-    """Trục máy đo Campbell CSAT3 -> NED. Hướng gió thổi TỚI = azimuth - atan2(v, u)."""
+    """Campbell CSAT3 anemometer axes -> NED. Direction the wind blows FROM = azimuth - atan2(v, u)."""
     u, v, w = (np.asarray(x, dtype=float) for x in (u, v, w))
     toward = np.deg2rad(azimuth_deg + 180.0) - np.arctan2(v, u)
     s = np.hypot(u, v)
@@ -76,7 +76,7 @@ def save(out, name, day, g, fs):
     d.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(d / f"{day}.npz", ned_cms=g, fs=fs)
     valid = (g[:, 0] != MISSING).mean()
-    print(f"{name} {day}: hợp lệ {100 * valid:.1f} %", flush=True)
+    print(f"{name} {day}: valid {100 * valid:.1f} %", flush=True)
 
 
 # ---------------------------------------------------------------- MoTUS
@@ -94,7 +94,7 @@ def motus(out, rng):
                 while chunk := r.read(1 << 22):
                     fo.write(chunk)
             if subprocess.run(["bsdtar", "-xf", str(arc), "-C", tmp, member]).returncode:
-                print(f"motus {day}: thiếu {member}", flush=True)
+                print(f"motus {day}: missing {member}", flush=True)
                 continue
             t0 = dt.datetime.combine(day, dt.time())
             idx, rows, last, k = [], [], None, 0
@@ -108,10 +108,10 @@ def motus(out, rng):
                         sec = int((dt.datetime.strptime(p[7], "%d.%m.%Y %H:%M:%S") - t0).total_seconds())
                     except (ValueError, IndexError):
                         continue
-                    k = k + 1 if sec == last else 0      # thứ tự mẫu trong giây
+                    k = k + 1 if sec == last else 0      # sample index within the second
                     last = sec
                     if k < 20:
-                        th = np.deg2rad(d)               # d: hướng gió thổi TỚI
+                        th = np.deg2rad(d)               # d: direction the wind blows FROM
                         idx.append(sec * 20 + k)
                         rows.append((-s * np.cos(th), -s * np.sin(th), -w))
         g = grid(20)
@@ -121,7 +121,7 @@ def motus(out, rng):
 
 # ---------------------------------------------------------------- PIANO EC_Centre
 class HttpFile:
-    """File chỉ đọc qua HTTP Range, để mở zip từ xa mà không tải cả gói."""
+    """Read-only file over HTTP Range, to open a remote zip without downloading the whole archive."""
 
     def __init__(self, url):
         r = fetch(url, {"Range": "bytes=0-0"})
@@ -152,10 +152,10 @@ def piano(out, rng, azimuth=129.0, fs=10):
     z = zipfile.ZipFile(hf)
     info = {i.filename: i for i in z.infolist()}
     offs = sorted(i.header_offset for i in info.values()) + [hf.n]
-    nxt = dict(zip(offs, offs[1:]))                     # header_offset -> đầu của file kế tiếp trong gói
+    nxt = dict(zip(offs, offs[1:]))                     # header_offset -> start of the next file in the archive
     names = [n for n in info if n.endswith(".csv")]
     by_day = {}
-    for n in names:                      # ..._yyyymmdd_HHMM.csv, giờ là CUỐI khoảng 30 phút
+    for n in names:                      # ..._yyyymmdd_HHMM.csv, the time is the END of the 30-minute interval
         end = dt.datetime.strptime(n[-17:-4], "%Y%m%d_%H%M")
         by_day.setdefault((end - dt.timedelta(minutes=15)).date(), []).append(n)
     full = sorted(d for d, v in by_day.items() if len(v) >= 46)
@@ -167,13 +167,13 @@ def piano(out, rng, azimuth=129.0, fs=10):
         todo = sorted(by_day[day])[: MAXF or None]
         lo, hi = min(info[n].header_offset for n in todo), max(nxt[info[n].header_offset] for n in todo)
         blob = None
-        if hi - lo < 80e6:                              # các file của một ngày nằm liền nhau: MỘT yêu cầu cho cả ngày
+        if hi - lo < 80e6:                              # the files of one day are contiguous: ONE request for the whole day
             blob = fetch(hf.url, {"Range": f"bytes={lo}-{hi - 1}"}).read()
         for n in todo:
             i = info[n]
             raw = blob[i.header_offset - lo: nxt[i.header_offset] - lo] if blob is not None else \
                 fetch(hf.url, {"Range": f"bytes={i.header_offset}-{nxt[i.header_offset] - 1}"}).read()
-            k = 30 + int.from_bytes(raw[26:28], "little") + int.from_bytes(raw[28:30], "little")   # bỏ đầu mục cục bộ
+            k = 30 + int.from_bytes(raw[26:28], "little") + int.from_bytes(raw[28:30], "little")   # skip the local header
             body = raw[k: k + i.compress_size]
             lines = (zlib.decompress(body, -15) if i.compress_type == 8 else body).decode(errors="replace").splitlines()[2:]
             idx, uvw = [], []
@@ -203,7 +203,7 @@ def hartheim(out, rng, azimuth=300.0, fs=20, year=2025):
         grids = {d: grid(fs) for d in todo}
         seen = {d: 0 for d in todo}
         resp = fetch(Z.format(18709856, f"{year}-{m:02d}.tar.gz"))
-        with tarfile.open(fileobj=resp, mode="r|gz") as tf:    # đọc theo dòng chảy, không lưu gói
+        with tarfile.open(fileobj=resp, mode="r|gz") as tf:    # read as a stream, archive not stored
             for mem in tf:
                 base = os.path.basename(mem.name)
                 if not base.endswith(".ghg"):
@@ -249,7 +249,7 @@ def main():
     a = ap.parse_args()
     out = pathlib.Path(a.out)
     for name in a.sets:
-        rng = random.Random(f"{SEED}-{name}")       # mỗi bộ một dòng ngẫu nhiên riêng, lặp lại được
+        rng = random.Random(f"{SEED}-{name}")       # a separate random stream per set, reproducible
         {"motus": motus, "piano": piano, "hartheim": hartheim}[name](out, rng)
 
 

@@ -1,184 +1,184 @@
-# Kiến trúc: bộ quan sát + mô-đun AI (bản thiết kế, 2026-12-06)
+# Architecture: observer + AI module (design, 2026-12-06)
 
-Trạng thái: THIẾT KẾ, chưa lập trình, chưa có kết quả. Thay cho đề xuất ở OBSERVER.md mục 5 (mạng nhỏ, chia nhánh theo dải gió, đầu ra đơn giản hơn).
+Status: DESIGN, not implemented, no results. Replaces the proposal in OBSERVER.md section 5 (small network, branches by wind band, simpler outputs).
 
-## 0. Toàn cảnh
+## 0. Overview
 
 ```
-Bay thường ──mất GNSS──> Quay ra vùng có GNSS ──> Bay hình (30–300 s) ──> Bay mù vào vùng mất GNSS
- chỉ bộ lọc nền            chỉ bộ lọc nền            + Khối 1 (mỗi mẫu)       + Khối 4 (bộ lọc nền mở rộng)
-                                                     cuối hình: Khối 2, 3
+Normal flight ──GNSS lost──> Return to GNSS zone ──> Pattern flight (30–300 s) ──> Blind flight into GNSS-denied zone
+ baseline filter only         baseline filter only     + Block 1 (every sample)       + Block 4 (extended baseline filter)
+                                                       end of pattern: Blocks 2, 3
 ```
 
-Bốn khối của phần mở rộng. Tắt cả bốn thì hệ thống đúng bằng bộ lọc nền.
+The extension has four blocks. With all four off, the system is exactly the baseline filter.
 
-| Khối | Tên | Chạy khi nào | Việc |
+| Block | Name | When it runs | Job |
 |---|---|---|---|
-| 1 | Bộ quan sát | suốt lúc bay hình, 5 Hz | ước lượng gió, hệ số cản, độ lệch phép đo |
-| 2 | Mô-đun AI | một lần, cuối lúc bay hình | sửa nhẹ ước lượng, cho độ tin cậy đúng, cho tốc độ đổi của gió |
-| 3 | Bàn giao | một lần, lúc bắt đầu bay mù | nạp kết quả vào bộ lọc nền |
-| 4 | Bay mù | suốt lúc bay mù | bộ lọc nền chạy không GNSS, dùng lực cản để giữ vận tốc |
+| 1 | Observer | throughout the pattern flight, 5 Hz | estimate the wind, drag coefficient, measurement offset |
+| 2 | AI module | once, at the end of the pattern flight | slightly correct the estimate, give a correct confidence, give the wind change rate |
+| 3 | Handover | once, at the start of the blind flight | load the result into the baseline filter |
+| 4 | Blind flight | throughout the blind flight | baseline filter runs without GNSS, uses drag to hold the velocity |
 
-Kí hiệu: $v$ vận tốc so với đất; $w$ gió; $u = R^\top (v - w)$ vận tốc so với không khí trong hệ thân; $a$ lực riêng gia tốc kế đo (trục thân x, y).
+Notation: $v$ ground velocity; $w$ wind; $u = R^\top (v - w)$ air-relative velocity in the body frame; $a$ specific force measured by the accelerometer (body x, y axes).
 
-## 1. Khối 1: bộ quan sát
+## 1. Block 1: observer
 
-**Mô hình đo** (mỗi trục thân $i \in \{x, y\}$):
+**Measurement model** (each body axis $i \in \{x, y\}$):
 
 $$a_i = -k_i\,\lVert u\rVert\,u_i + b_i + \varepsilon_i \tag{A1}$$
 
-**Ẩn cần tìm** (6 số): $\theta = [\,w_N,\ w_E,\ k_x,\ k_y,\ b_x,\ b_y\,]$.
-$k$ là hệ số cản chia khối lượng. $b$ gộp độ lệch gia tốc kế và sai lệch góc lắp (nghiêng lệch $\delta$ cho $b \approx g\,\delta$).
+**Unknowns** (6 numbers): $\theta = [\,w_N,\ w_E,\ k_x,\ k_y,\ b_x,\ b_y\,]$.
+$k$ is the drag coefficient divided by the mass. $b$ lumps the accelerometer offset and the mounting-angle error (a tilt error $\delta$ gives $b \approx g\,\delta$).
 
-**Vào** (mỗi 0,2 s, khi có mẫu GNSS):
+**Input** (every 0.2 s, when a GNSS sample arrives):
 
-| Tín hiệu | Kích thước | Lấy từ |
+| Signal | Size | Taken from |
 |---|---|---|
-| vận tốc đất $v$ | 2 | GNSS |
-| tư thế $R$ (thân -> đất) | 3×3 | bộ lọc nền |
-| lực riêng $a_x, a_y$, trung bình trong 0,2 s | 2 | gia tốc kế |
+| ground velocity $v$ | 2 | GNSS |
+| attitude $R$ (body -> earth) | 3×3 | baseline filter |
+| specific force $a_x, a_y$, averaged over 0.2 s | 2 | accelerometer |
 
-**Thuật toán** (lưu cả cửa sổ: tối đa 1500 mẫu × 7 số, rất nhỏ):
+**Algorithm** (the whole window is stored: at most 1500 samples × 7 numbers, very small):
 
-1. Điểm đầu: bình phương tối thiểu dạng đóng với cản bậc nhất (OBSERVER.md mục 3).
-2. Gauss–Newton 5 vòng trên (A1), có tiên nghiệm:
+1. Starting point: closed-form least squares with linear drag (OBSERVER.md section 3).
+2. Gauss–Newton, 5 iterations on (A1), with a prior:
    $\hat\theta = \arg\min \sum_k \lVert a_k - h_k(\theta)\rVert^2/\sigma_a^2 + (\theta - \theta_0)^\top P_0^{-1} (\theta - \theta_0)$.
-   Tiên nghiệm $\theta_0$: gió lấy từ bộ lọc nền; $k$ lấy giá trị danh định, $\sigma$ = 30 %; $b = 0$, $\sigma$ = 0,8 m/s².
-3. Hiệp phương sai $P_{LS} = \hat\sigma_a^2\,(J^\top J + P_0^{-1})^{-1}$, $\hat\sigma_a^2$ từ phần dư.
+   Prior $\theta_0$: wind taken from the baseline filter; $k$ at its nominal value, $\sigma$ = 30 %; $b = 0$, $\sigma$ = 0.8 m/s².
+3. Covariance $P_{LS} = \hat\sigma_a^2\,(J^\top J + P_0^{-1})^{-1}$, with $\hat\sigma_a^2$ from the residual.
 
-**Ra:**
+**Output:**
 
-| Tín hiệu | Kích thước |
+| Signal | Size |
 |---|---|
 | $\hat\theta_{LS}$ | 6 |
 | $P_{LS}$ | 6×6 |
-| chuỗi phần dư $r_k = a_k - h_k(\hat\theta_{LS})$ | n×2 |
-| chuỗi $\hat u_k$ (tốc độ khí ước lượng, hệ thân) | n×2 |
+| residual sequence $r_k = a_k - h_k(\hat\theta_{LS})$ | n×2 |
+| sequence $\hat u_k$ (estimated airspeed, body frame) | n×2 |
 
-**Nguồn gốc và mức độ mới.**
-- Phương pháp giải (bình phương tối thiểu phi tuyến, Gauss–Newton có tiên nghiệm) là kinh điển, rất phổ biến; không phải đóng góp.
-- Mô hình đo (lực cản -> tốc độ khí -> gió) có sẵn trong PX4 EKF2 và trong Chen, Revard, Bai, Jacob (cùng máy SK8). Cả hai giữ hệ số cản CỐ ĐỊNH và ước lượng liên tục từng mẫu.
-- Ý "ước lượng dòng chảy từ độ lệch giữa vị trí thật và vị trí tự tính" có ở tàu lượn dưới nước (Merckelbach 2016).
-- Khác ở đây: (1) tìm đồng thời gió, hệ số cản và độ lệch phép đo; (2) tìm theo lô trên một hình bay được chọn để tách ba thứ đó; (3) trả ra hiệp phương sai đủ 6×6 và phần dư để khối sau dùng. Đây là cải tiến về cách dùng, không phải thuật toán mới.
+**Origin and degree of novelty.**
+- The solution method (nonlinear least squares, Gauss–Newton with a prior) is classical and very common; it is not a contribution.
+- The measurement model (drag -> airspeed -> wind) already exists in PX4 EKF2 and in Chen, Revard, Bai, Jacob (same SK8 vehicle). Both keep the drag coefficient FIXED and estimate continuously, sample by sample.
+- The idea of "estimating the current from the offset between the true position and the dead-reckoned position" exists for underwater gliders (Merckelbach 2016).
+- What differs here: (1) the wind, drag coefficient and measurement offset are solved for jointly; (2) they are solved in batch over a flight pattern chosen to separate those three; (3) a full 6×6 covariance and the residual are returned for the next block. This is an improvement in how the method is used, not a new algorithm.
 
-**Điểm yếu đã biết** (lí do cần Khối 2): bước 2–3 coi gió là hằng và nhiễu là độc lập giữa các mẫu. Gió thật có giật kéo dài nhiều giây và đổi dần, nên $P_{LS}$ quá tự tin và $\hat w$ là gió trung bình của lúc bay hình chứ chưa chắc là gió lúc bay mù.
+**Known weakness** (the reason for Block 2): steps 2–3 treat the wind as constant and the noise as independent between samples. Real wind has gusts lasting many seconds and drifts slowly, so $P_{LS}$ is overconfident and $\hat w$ is the mean wind during the pattern flight, not necessarily the wind during the blind flight.
 
-## 2. Khối 2: mô-đun AI
+## 2. Block 2: AI module
 
-**Việc của nó.** Đọc phần dư mà Khối 1 không giải thích được, rồi trả lời ba câu:
-1. Nghiệm của Khối 1 nên dịch đi bao nhiêu? (ví dụ gió đang đổi dần trong lúc bay hình)
-2. Nghiệm đó thật ra kém chắc chắn hơn bao nhiêu lần?
-3. Gió hôm nay đổi nhanh cỡ nào trong phút tới?
+**Its job.** Read the residual that Block 1 cannot explain, then answer three questions:
+1. By how much should the Block 1 solution be shifted? (e.g. the wind is drifting during the pattern flight)
+2. By what factor is that solution actually less certain?
+3. How fast will today's wind change in the next minute?
 
-Nó KHÔNG ước lượng vị trí, không thay bộ lọc, không chạy lúc bay thường. Lúc bay mù nó không suy luận lại; chỉ có việc chọn lại nhánh để lấy $q_w$ (mục 4).
+It does NOT estimate position, does not replace the filter, and does not run in normal flight. During the blind flight it does not run inference again; the only thing done is re-selecting the branch to get $q_w$ (section 4).
 
-Cách hiểu: huấn luyện ngoại tuyến bằng Dryden cho mạng hiểu biết CHUNG về cách gió dao động; bay hình là bước CHỈNH THEO HÔM NAY (gió, hệ số cản, độ lệch, chọn nhánh). Trọng số của mạng không đổi khi bay.
+Interpretation: offline training with Dryden gives the network GENERAL knowledge of how wind fluctuates; the pattern flight is the step that TUNES TO TODAY (wind, drag coefficient, offset, branch selection). The network weights do not change in flight.
 
-**Vào:**
+**Input:**
 
-| Phần | Nội dung | Kích thước |
+| Part | Contents | Size |
 |---|---|---|
-| Chuỗi (5 Hz) | $r_x, r_y, \hat u_x, \hat u_y, \sin\psi, \cos\psi$ | n×6, n = 150…1500 |
-| Vectơ tổng | $\hat\theta_{LS}$ (6), căn đường chéo $P_{LS}$ (6), thời lượng bay hình (1), độ lớn phần dư RMS (1) | 14 |
+| Sequence (5 Hz) | $r_x, r_y, \hat u_x, \hat u_y, \sin\psi, \cos\psi$ | n×6, n = 150…1500 |
+| Summary vector | $\hat\theta_{LS}$ (6), square root of the diagonal of $P_{LS}$ (6), pattern-flight duration (1), RMS residual magnitude (1) | 14 |
 
-Chuẩn hoá bằng hằng số cố định (không theo từng chuyến).
+Normalised with fixed constants (not per flight).
 
-Hình: [figures/ai_architecture.pdf](figures/ai_architecture.pdf), sinh bằng `scripts/make_fig_ai.py` (cần matplotlib).
+Figure: [figures/ai_architecture.pdf](figures/ai_architecture.pdf), generated by `scripts/make_fig_ai.py` (requires matplotlib).
 
-**Kiến trúc: thân chung + nhánh theo dải gió** (ý của tác giả, 2026-12-06).
+**Architecture: shared trunk + wind-band branches** (author's idea, 2026-12-06).
 
-Thân chung đọc chuỗi; phần quyết định chia thành 9 nhánh, mỗi nhánh lo một dải gió nền rộng 2 m/s, các dải chồng nhau 1 m/s:
+The shared trunk reads the sequence; the decision part is split into 9 branches, each covering a background-wind band 2 m/s wide, with bands overlapping by 1 m/s:
 
-| Nhánh | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| Branch | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
 |---|---|---|---|---|---|---|---|---|---|
-| Dải gió nền [m/s] | 0–2 | 1–3 | 2–4 | 3–5 | 4–6 | 5–7 | 6–8 | 7–9 | 8–10 |
+| Background-wind band [m/s] | 0–2 | 1–3 | 2–4 | 3–5 | 4–6 | 5–7 | 6–8 | 7–9 | 8–10 |
 
-Chọn nhánh bằng tốc độ gió $W = \lVert\hat w_{LS}\rVert$ do Khối 1 đo, KHÔNG do mạng tự đoán. Vì các dải chồng nhau, $W$ luôn nằm trong hai nhánh kề nhau; đầu ra là trung bình có trọng số của hai nhánh đó, trọng số tam giác theo khoảng cách tới tâm dải:
+The branch is selected by the wind speed $W = \lVert\hat w_{LS}\rVert$ measured by Block 1, NOT guessed by the network. Because the bands overlap, $W$ always lies in two adjacent branches; the output is the weighted mean of those two branches, with triangular weights by distance to the band centre:
 
 $$y = \sum_j \alpha_j(W)\,y_j, \qquad \alpha_j(W) = \max\big(0,\ 1 - |W - c_j|\big), \quad c_j = 1, 2, \dots, 9$$
 
-Ví dụ $W$ = 4,3 m/s: nhánh 3–5 (tâm 4) nặng 0,7; nhánh 4–6 (tâm 5) nặng 0,3. Nhờ vậy kết quả không nhảy bậc khi gió ở mép dải, và sai số nhỏ của $W$ không làm chọn nhầm hẳn nhánh. $W$ < 1 dùng nhánh 1, $W$ > 9 dùng nhánh 9.
+Example $W$ = 4.3 m/s: branch 3–5 (centre 4) has weight 0.7; branch 4–6 (centre 5) has weight 0.3. This way the result does not jump when the wind is at a band edge, and a small error in $W$ does not select an entirely wrong branch. $W$ < 1 uses branch 1, $W$ > 9 uses branch 9.
 
-| Phần | Tầng | Vào -> ra | Số tham số |
+| Part | Layer | In -> out | Parameters |
 |---|---|---|---|
-| Thân chung | Tích chập 1 chiều, cửa sổ 7, bước 2, ReLU | 6 -> 16 kênh | 688 |
-| | Tích chập 1 chiều, cửa sổ 5, bước 2, ReLU | 16 -> 24 | 1 944 |
-| | Tích chập 1 chiều, cửa sổ 5, bước 2, ReLU | 24 -> 32 | 3 872 |
-| | Gộp theo thời gian: trung bình và lớn nhất; ghép vectơ tổng | 32 -> 78 | 0 |
-| Mỗi nhánh | Tầng đầy đủ, ReLU | 78 -> 32 | 2 528 |
-| | Tầng ra | 32 -> 13 | 429 |
-| **Tổng** | thân 6 504 + 9 nhánh × 2 957 | | **33 117** |
+| Shared trunk | 1-D convolution, kernel 7, stride 2, ReLU | 6 -> 16 channels | 688 |
+| | 1-D convolution, kernel 5, stride 2, ReLU | 16 -> 24 | 1,944 |
+| | 1-D convolution, kernel 5, stride 2, ReLU | 24 -> 32 | 3,872 |
+| | Pooling over time: mean and max; concatenate the summary vector | 32 -> 78 | 0 |
+| Each branch | Fully connected layer, ReLU | 78 -> 32 | 2,528 |
+| | Output layer | 32 -> 13 | 429 |
+| **Total** | trunk 6,504 + 9 branches × 2,957 | | **33,117** |
 
-Khi bay chỉ tính thân và 2 nhánh. Bộ nhớ khoảng 130 kB. Gộp theo thời gian cho phép chuỗi dài ngắn tuỳ ý; tầm nhìn của tầng tích chập cuối khoảng 7 s, đủ thấy một cơn gió giật.
+In flight only the trunk and 2 branches are evaluated. Memory about 130 kB. Pooling over time allows sequences of any length; the receptive field of the last convolution layer is about 7 s, enough to see one gust.
 
-Huấn luyện: cả mạng cùng lúc, với đúng phép trộn ở trên; mỗi nhánh chỉ nhận tín hiệu sửa từ các chuyến có gió trong dải của nó, thân chung học từ mọi chuyến.
+Training: the whole network at once, with exactly the blending above; each branch receives a correction signal only from flights with wind in its band, the shared trunk learns from every flight.
 
-**Ra** (13 số) và ràng buộc an toàn:
+**Output** (13 numbers) and safety constraints:
 
-| Đầu ra | Kích thước | Công thức | Giới hạn |
+| Output | Size | Formula | Limit |
 |---|---|---|---|
-| độ dịch $\Delta$ | 6 | $\hat\theta = \hat\theta_{LS} + 2\,\sigma_{LS} \odot \tanh(\Delta)$ | không dịch quá 2 lần độ bất định của chính Khối 1 |
-| hệ số nới $s$ | 6 | $\Sigma = D\,P_{LS}\,D,\ D = \mathrm{diag}(e^{s})$, $s \in [\ln 0{,}5,\ \ln 8]$ | giữ nguyên tương quan của Khối 1 |
-| tốc độ đổi của gió $q_w$ | 1 | $q_w = 0{,}01 + \mathrm{softplus}(\cdot)$, chặn trên 0,5 m/s/√s | |
+| shift $\Delta$ | 6 | $\hat\theta = \hat\theta_{LS} + 2\,\sigma_{LS} \odot \tanh(\Delta)$ | never shifts by more than 2 times Block 1's own uncertainty |
+| inflation factor $s$ | 6 | $\Sigma = D\,P_{LS}\,D,\ D = \mathrm{diag}(e^{s})$, $s \in [\ln 0.5,\ \ln 8]$ | keeps the correlations of Block 1 |
+| wind change rate $q_w$ | 1 | $q_w = 0.01 + \mathrm{softplus}(\cdot)$, capped at 0.5 m/s/√s | |
 
-Khi mạng trả về 0 ở mọi đầu ra thì $\hat\theta = \hat\theta_{LS}$, $\Sigma = P_{LS}$: đúng bằng không có AI.
+When the network returns 0 on every output, $\hat\theta = \hat\theta_{LS}$, $\Sigma = P_{LS}$: exactly the same as no AI.
 
-**Chốt an toàn.** Nếu đầu vào ra ngoài khoảng đã thấy khi huấn luyện (phần dư RMS, dải tốc độ khí, thời lượng), bỏ qua AI và dùng Khối 1 với hệ số nới cố định.
+**Safety gate.** If the input falls outside the range seen in training (RMS residual, airspeed range, duration), skip the AI and use Block 1 with a fixed inflation factor.
 
-**Huấn luyện** (ngoại tuyến, chỉ gió Dryden trong mô phỏng `sim/quad.py`):
-- Ngẫu nhiên hoá: gió nền 0–10 m/s, cường độ và thang dài của rối, hệ số cản ±30 %, độ lệch cảm biến, thời lượng 30–300 s, hình bay.
-- Nhãn: $k, b$ thật; gió thật (trung bình 10 s) tại các thời điểm $\tau \in \{0, 15, 30, 60, 120\}$ s sau khi hết bay hình.
-- Hàm mất mát (hợp lý cực đại Gauss), $e_\tau = w(\tau) - \hat w$:
+**Training** (offline, Dryden wind only, in the simulation `sim/quad.py`):
+- Randomisation: background wind 0–10 m/s, turbulence intensity and length scale, drag coefficient ±30 %, sensor offsets, duration 30–300 s, flight pattern.
+- Labels: true $k, b$; true wind (10 s mean) at times $\tau \in \{0, 15, 30, 60, 120\}$ s after the end of the pattern flight.
+- Loss function (Gaussian maximum likelihood), $e_\tau = w(\tau) - \hat w$:
 
 $$\mathcal L = \sum_\tau \Big[ e_\tau^\top S_\tau^{-1} e_\tau + \log\det S_\tau \Big] + e_{kb}^\top \Sigma_{kb}^{-1} e_{kb} + \log\det\Sigma_{kb}, \qquad S_\tau = \Sigma_{w} + q_w^2\,\tau\,I \tag{A2}$$
 
-  $\Sigma_w$ là độ bất định của gió ngay lúc bàn giao, $q_w$ là tốc độ nó lớn lên. Mạng bị phạt cả khi quá tự tin lẫn khi quá dè dặt.
-- Gió đo thật (MoTUS, PIANO, Hartheim) chỉ dùng để kiểm tra.
-- Số mẫu: dự kiến 20 000 chuyến huấn luyện + 2 000 kiểm tra, gió nền rải đều 0–10 m/s nên mỗi nhánh thấy khoảng 4 000 chuyến; chốt bằng đường cong học (2 000, 5 000, 10 000, 20 000).
-- Dải gió nền: mỗi chuyến một mức gió nền, gió dao động quanh mức đó; mức gió nền thay đổi giữa các chuyến (0–10 m/s). Mạng nhận mức gió do Khối 1 đo làm đầu vào, nên không phải đoán hôm đó gió mạnh hay yếu.
-- Phép thử kiến trúc: so mạng chia nhánh theo dải gió với mạng một nhánh duy nhất (cùng dữ liệu, cùng thân), theo từng dải gió. Nếu chia nhánh không hơn thì báo đúng như vậy.
+  $\Sigma_w$ is the wind uncertainty at the moment of handover, $q_w$ is the rate at which it grows. The network is penalised both for being overconfident and for being too cautious.
+- Real measured wind (MoTUS, PIANO, Hartheim) is used for testing only.
+- Sample count: planned 20,000 training flights + 2,000 test flights, background wind spread uniformly over 0–10 m/s so each branch sees about 4,000 flights; to be fixed with a learning curve (2,000, 5,000, 10,000, 20,000).
+- Background-wind range: each flight has one background-wind level and the wind fluctuates around it; the level varies between flights (0–10 m/s). The network receives the wind level measured by Block 1 as an input, so it does not have to guess whether the wind is strong or weak that day.
+- Architecture test: compare the network with wind-band branches against a single-branch network (same data, same trunk), per wind band. If branching is no better, report exactly that.
 
-**Chi phí khi bay:** một lần suy luận (thân + 2 nhánh), cỡ vài chục mili giây trên vi điều khiển (ước lượng, chưa đo); bộ nhớ khoảng 130 kB.
+**In-flight cost:** one inference (trunk + 2 branches), on the order of a few tens of milliseconds on a microcontroller (estimate, not measured); memory about 130 kB.
 
-## 3. Khối 3: bàn giao cho bộ lọc nền
+## 3. Block 3: handover to the baseline filter
 
-Lúc bắt đầu bay mù, làm đúng một lần:
+At the start of the blind flight, done exactly once:
 
-| Việc | Chi tiết |
+| Action | Detail |
 |---|---|
-| Thêm 4 trạng thái hằng vào bộ lọc | $k_x, k_y, b_x, b_y$, nhiễu quá trình bằng 0 |
-| Đặt giá trị | $[w, k, b] \leftarrow \hat\theta$ |
-| Đặt hiệp phương sai của khối 6 trạng thái này | $\leftarrow \Sigma$ (đủ 6×6, vì sai số của gió và của hệ số cản bù nhau) |
-| Đặt nhiễu quá trình của gió | $\leftarrow q_w$ (bộ lọc nền dùng số cố định 0,05) |
-| Phép đo lực cản của bộ lọc | đổi sang (A1), dùng $k, b$ là trạng thái |
+| Add 4 constant states to the filter | $k_x, k_y, b_x, b_y$, process noise 0 |
+| Set the values | $[w, k, b] \leftarrow \hat\theta$ |
+| Set the covariance of this 6-state block | $\leftarrow \Sigma$ (full 6×6, because the wind and drag-coefficient errors compensate each other) |
+| Set the wind process noise | $\leftarrow q_w$ (the baseline filter uses a fixed 0.05) |
+| Drag measurement of the filter | switched to (A1), with $k, b$ as states |
 
-**Vào:** $\hat\theta$ (6), $\Sigma$ (6×6), $q_w$ (1). **Ra:** bộ lọc nền đã nạp, 4 trạng thái thêm.
+**Input:** $\hat\theta$ (6), $\Sigma$ (6×6), $q_w$ (1). **Output:** loaded baseline filter, 4 extra states.
 
-## 4. Khối 4: bay mù
+## 4. Block 4: blind flight
 
-Bộ lọc nền chạy như thường nhưng không có GNSS:
-- dự đoán bằng gia tốc kế và con quay;
-- khí áp kế giữ độ cao, la bàn giữ hướng;
-- **phép đo lực cản (A1)** sửa vận tốc: từ $a$ suy ra $u$, cộng gió $\hat w$ ra vận tốc đất;
-- gió vẫn là trạng thái của bộ lọc và vẫn được cập nhật. Gia tốc kế cho hai thứ cùng lúc: cộng dồn gia tốc cho biết vận tốc đất đổi bao nhiêu (ngắn hạn), lực cản cho biết tốc độ khí. Hiệu của hai cái là gió. Nên **gió đổi nhanh (vài giây tới vài chục giây) vẫn theo được**; **gió đổi chậm (cỡ phút)** thì lẫn với độ trôi của gia tốc kế và không tách được. Ranh giới nhanh/chậm phụ thuộc chất lượng cảm biến, phải đo bằng mô phỏng.
+The baseline filter runs as usual but without GNSS:
+- prediction with the accelerometer and gyroscope;
+- the barometer holds altitude, the compass holds heading;
+- the **drag measurement (A1)** corrects the velocity: $u$ is inferred from $a$, and adding the wind $\hat w$ gives the ground velocity;
+- the wind remains a filter state and keeps being updated. The accelerometer gives two things at once: integrating the acceleration tells how much the ground velocity changes (short term), and the drag tells the airspeed. The difference between the two is the wind. So **fast wind changes (a few seconds to a few tens of seconds) can still be tracked**; **slow wind changes (on the order of minutes)** are mixed with the accelerometer drift and cannot be separated. The fast/slow boundary depends on sensor quality and must be measured in simulation.
 
-**Đổi nhánh khi bay mù** (ý của tác giả, 2026-12-06). Mỗi nhánh của Khối 2 có thêm một giá trị $q_w$ đặc trưng cho dải gió của nó. Khi gió do bộ lọc ước lượng $\lVert\hat w(t)\rVert$ chuyển sang dải khác thì trộn lại hai nhánh kề theo cùng công thức $\alpha_j(W)$ và cập nhật $q_w$. Phần dịch nghiệm $\Delta$ và hệ số nới $s$ chỉ dùng một lần lúc bàn giao, không tính lại. Giới hạn: càng bay mù lâu thì $\hat w$ càng kém tin, nên việc đổi nhánh chỉ đáng tin ở đoạn đầu; phải thử xem có lợi không (so với giữ nguyên nhánh).
+**Branch switching during blind flight** (author's idea, 2026-12-06). Each branch of Block 2 also has a $q_w$ value characteristic of its wind band. When the wind estimated by the filter, $\lVert\hat w(t)\rVert$, moves to another band, the two adjacent branches are re-blended with the same formula $\alpha_j(W)$ and $q_w$ is updated. The solution shift $\Delta$ and the inflation factor $s$ are used only once at handover and are not recomputed. Limitation: the longer the blind flight, the less reliable $\hat w$ is, so branch switching is trustworthy only in the first part; whether it helps must be tested (against keeping the branch fixed).
 
-**Ra:** vị trí ước lượng $\hat p(t)$ và độ bất định $\sigma_p(t)$. Từ $\sigma_p$ máy bay tự biết khi nào sai số có thể vượt nửa hành lang.
+**Output:** estimated position $\hat p(t)$ and uncertainty $\sigma_p(t)$. From $\sigma_p$ the vehicle knows by itself when the error may exceed half the corridor.
 
-## 5. Các phép so sánh để tách đóng góp
+## 5. Comparisons to separate the contributions
 
-| Kí hiệu | Cấu hình | Trả lời câu hỏi |
+| Label | Configuration | Question answered |
 |---|---|---|
-| S0 | bộ lọc nền, không quay ra | mốc thấp nhất |
-| S1 | quay ra, bay hình, chỉ bộ lọc nền (gió 2 trạng thái, hệ số cản cố định) | bay hình có lợi không |
-| S2 | S1 + Khối 1, 3, 4 (không AI, $q_w$ = 0,05) | bộ quan sát thêm được gì |
-| S3 | S2 + nới $P_{LS}$ theo tương quan phần dư (công thức, không AI) | đối thủ cổ điển của AI |
-| S4 | S2 + Khối 2 | AI thêm được gì so với S3 |
-| S5 | biết đúng $\theta$ và gió tương lai | trần trên |
+| S0 | baseline filter, no return | lowest reference |
+| S1 | return, pattern flight, baseline filter only (2 wind states, fixed drag coefficient) | does the pattern flight help |
+| S2 | S1 + Blocks 1, 3, 4 (no AI, $q_w$ = 0.05) | what the observer adds |
+| S3 | S2 + inflating $P_{LS}$ by the residual correlation (formula, no AI) | classical competitor of the AI |
+| S4 | S2 + Block 2 | what the AI adds over S3 |
+| S5 | $\theta$ and the future wind known exactly | upper bound |
 
-## 6. Rủi ro đã biết
+## 6. Known risks
 
-- Dự án trước cho thấy riêng việc học tốc độ đổi của gió chỉ thêm khoảng 5 %. Nếu S4 không hơn S3 rõ rệt thì kết luận trung thực là AI không cần, và đóng góp chính là S1–S2.
-- Dryden là gió dừng quanh một giá trị trung bình; gió thật có đổi dần cả giờ. Khoảng cách này là thứ phép thử trên gió thật đo.
-- (A1) dùng cản bậc hai theo bài về SK8; ở tốc độ thấp cản của quadrotor gần bậc nhất (van Baasbank). Có thể phải thêm số hạng bậc nhất cố định.
+- The benefit of the AI module is unproven. If S4 does not clearly beat S3, the honest conclusion is that the AI is not needed, and the main contribution is S1–S2.
+- Dryden is stationary wind around a mean value; real wind drifts over hours. This gap is what the test on real wind measures.
+- (A1) uses quadratic drag following the SK8 paper; at low speed quadrotor drag is close to linear (van Baasbank). A fixed linear term may have to be added.

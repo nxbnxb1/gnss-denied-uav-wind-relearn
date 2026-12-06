@@ -1,54 +1,66 @@
-# Bay ra học lại gió rồi bay vào vùng mất GNSS
+# Fly out, re-learn the wind, then fly into the GNSS-denied zone
 
-Nghiên cứu mô phỏng cho quadrotor. Đây là một **phần mở rộng** đặt trên bộ lọc chuẩn (kiểu PX4 EKF2), không phải bộ lọc mới.
+A simulation study for a quadrotor. This is an **extension** placed on top of a standard filter (PX4 EKF2 style), not a new filter.
 
-## Ý tưởng
+## Idea
 
-1. UAV bay nhiệm vụ bình thường. Phần mở rộng tắt, không thu dữ liệu.
-2. UAV bay vào vùng mất GNSS.
-3. UAV bay ra lại vùng có GNSS.
-4. Ở vùng có GNSS, UAV bay một hình định sẵn để ước lượng gió, hệ số cản và độ lệch gia tốc kế. Mô-đun AI nhỏ chỉ bật ở bước này.
-5. UAV bay thẳng vào vùng mất GNSS. Thước đo là quãng đường bay được trước khi sai số vị trí vượt nửa bề rộng hành lang.
+1. The UAV flies its normal mission. The extension is off and collects no data.
+2. The UAV flies into the GNSS-denied zone.
+3. The UAV flies back out to the zone with GNSS.
+4. In the GNSS zone, the UAV flies a predefined pattern to estimate the wind, the drag coefficient and the accelerometer offset. The small AI module is switched on only in this step.
+5. The UAV flies straight into the GNSS-denied zone. The metric is the distance flown before the position error exceeds half the corridor width.
 
-## Câu hỏi nghiên cứu
+## Research questions
 
-- Bay ra ước lượng rồi mới bay vào có đi xa hơn bay thẳng vào không?
-- Nên bay hình gì, tốc độ nào, bao lâu? Trả lời bằng lưới thử nghiệm.
-- Mô-đun AI nhỏ có thêm được gì so với ước lượng bình phương tối thiểu?
-- Nếu các cảm biến gần như lý tưởng (sai số dưới 1 %) thì còn lại bao nhiêu sai số?
-- So với các phương pháp đã công bố thì thế nào?
+- Does flying out to estimate and then flying in go farther than flying straight in?
+- Which pattern, which speed, and for how long? Answered with an experiment grid.
+- What does the small AI module add over a least-squares estimate?
+- If the sensors are nearly ideal (errors below 1 %), how much error remains?
+- How does it compare with published methods?
 
-## Nội dung repo
+## Repository contents
 
-| Đường dẫn | Nội dung |
+| Path | Contents |
 |---|---|
-| [docs/DESIGN.md](docs/DESIGN.md) | Thiết kế nghiên cứu: quy trình, lưới, baseline, mô-đun AI, thước đo |
-| [docs/LITERATURE.md](docs/LITERATURE.md) | Các bài đã đọc toàn văn và điều rút ra |
-| [docs/CONFIG_CHECK.md](docs/CONFIG_CHECK.md) | Kết quả kiểm tra cấu hình UAV và các điểm còn mở |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Kiến trúc bộ quan sát và mô-đun AI: vào, ra, công thức từng khối |
-| [docs/GRID_PLAN.md](docs/GRID_PLAN.md) | Kịch bản lưới nhỏ (thử) và lưới cuối, nguyên tắc nhân quả |
-| [docs/SIM.md](docs/SIM.md) | Mô phỏng bay: động lực học, bộ điều khiển, kết quả bay thử |
-| [sim/quad.py](sim/quad.py) | Mô phỏng quadrotor 6 bậc tự do và bộ điều khiển PID nhiều tầng |
-| [config/uav.toml](config/uav.toml) | Cấu hình UAV và cảm biến, mỗi giá trị kèm nguồn |
-| [scripts/check_config.py](scripts/check_config.py) | Kiểm tra tính nhất quán của cấu hình |
-| [refs/README.md](refs/README.md) | Danh sách tài liệu và trạng thái đọc |
+| [docs/DESIGN.md](docs/DESIGN.md) | Study design: procedure, grid, baselines, AI module, metrics |
+| [docs/LITERATURE.md](docs/LITERATURE.md) | Papers read in full and what was taken from them |
+| [docs/CONFIG_CHECK.md](docs/CONFIG_CHECK.md) | Results of the UAV configuration check and open points |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture of the observer and the AI module: inputs, outputs, formulas of each block |
+| [docs/GRID_PLAN.md](docs/GRID_PLAN.md) | Plan for the small (trial) grid and the final grid, causal principles |
+| [docs/SIM.md](docs/SIM.md) | Flight simulation: dynamics, controller, test-flight results |
+| [sim/](sim/) | Simulator: vehicle and controller (`quad.py`), wind (`wind.py`), sensors and navigation filter (`nav.py`), observer (`observer.py`), AI module (`ai.py`), one full flight (`flight.py`) |
+| [scripts/run_grid.py](scripts/run_grid.py), [scripts/merge_grid.py](scripts/merge_grid.py) | Run one shard of an experiment grid; merge shards into a report with paired statistics |
+| [scripts/gen_train.py](scripts/gen_train.py), [scripts/train_ai.py](scripts/train_ai.py) | Generate Dryden training flights; train the AI module |
+| [.github/workflows/](.github/workflows/) | `wind-data` (download measured wind into the Actions cache), `grid-small` (trial grid on 20 parallel shards) |
+| [config/uav.toml](config/uav.toml) | UAV and sensor configuration, each value with its source |
+| [scripts/check_config.py](scripts/check_config.py) | Consistency check of the configuration |
+| [refs/README.md](refs/README.md) | Reference list and reading status |
 
-## Nguyên tắc
+## Principles
 
-- Chỉ trích dẫn bài đã đọc toàn văn và thực sự liên quan.
-- Mỗi giá trị cấu hình phải có nguồn, hoặc ghi rõ là lựa chọn thiết kế.
-- Huấn luyện AI không được thấy gió thật, chỉ dùng gió Dryden.
-- Chọn cấu hình trên tập hạt giống phát triển, báo cáo trên tập kiểm tra riêng.
-- Repo này không chứa và không dùng kết quả chạy của dự án trước. Mọi con số kết quả phải do mã trong repo này sinh ra.
+- Cite only papers that were read in full and are actually relevant.
+- Every configuration value must have a source, or be clearly marked as a design choice.
+- AI training must never see real wind; it uses Dryden wind only.
+- Select the configuration on a development seed set, report on a separate test set.
+- Every result number in this repository must be produced by code in this repository.
 
-## Trạng thái
+## Status
 
-Mới có thiết kế, tài liệu và cấu hình. Chưa có mã mô phỏng và chưa có kết quả.
+The full pipeline exists in simulation: vehicle, controller, sensors, navigation filter, observer, AI module, blind flight, and the trial grid workflow. Results so far come only from the trial grid and are preliminary; the reports are attached to the `grid-small` workflow runs. No claim in this repository has been verified outside simulation.
 
-## Chạy kiểm tra cấu hình
+## Run
+
+```bash
+pip install numpy torch
+python scripts/run_grid.py --smoke          # quick self-test of the pipeline
+```
+
+The grids themselves run on GitHub Actions (`grid-small` workflow); see [docs/GRID_PLAN.md](docs/GRID_PLAN.md).
+
+## Run the configuration check
 
 ```bash
 python3 scripts/check_config.py
 ```
 
-Cần Python 3.11 trở lên, không cần thư viện ngoài.
+Requires Python 3.11 or later, no external libraries.

@@ -1,8 +1,8 @@
-"""Mô phỏng quadrotor SK8: động lực học 6 bậc tự do + bộ điều khiển PID nhiều tầng.
+"""SK8 quadrotor: 6-DoF rigid-body dynamics and a standard cascaded PID controller.
 
-Hệ trục: đất NED (bắc, đông, xuống), thân FRD (trước, phải, xuống). R xoay thân -> đất.
-Bộ điều khiển là loại chuẩn (vị trí -> vận tốc -> hướng lực đẩy -> tốc độ quay -> 4 rotor); nó chỉ là công cụ
-để máy bay bám quỹ đạo, không phải đóng góp của nghiên cứu. Hệ số điều khiển là lựa chọn thiết kế (design).
+Frames: earth NED (north, east, down), body FRD (forward, right, down). R rotates body -> earth.
+The controller (position -> velocity -> thrust direction -> body rate -> 4 rotors) is only a tool to make the
+vehicle follow a reference; it is not a contribution. All controller gains are design choices.
 """
 import pathlib
 import tomllib
@@ -12,19 +12,21 @@ import numpy as np
 CFG = tomllib.loads((pathlib.Path(__file__).parent.parent / "config" / "uav.toml").read_text())
 G = CFG["constants"]["g"]
 M = CFG["airframe"]["mass"]
-D2 = np.array(CFG["drag"]["D2"])
+D2 = np.array(CFG["drag"]["D2"])                                 # N s^2/m^2, body axes
 ARM = CFG["airframe"]["motor_to_motor"] / 2
-T_MAX = CFG["rotor"]["thrust_gf"][-1] * 1e-3 * G                 # N mỗi rotor
+T_MAX = CFG["rotor"]["thrust_gf"][-1] * 1e-3 * G                 # N per rotor
 K_Q = float(np.mean(np.array(CFG["rotor"]["torque_Nm"]) / (np.array(CFG["rotor"]["thrust_gf"]) * 1e-3 * G)))  # m
 J = np.diag(CFG["airframe"]["inertia_kgm2"])
+J_DIAG = np.diag(J).copy()
 TAU_ROTOR = CFG["rotor"]["time_constant_s"]
 TILT_MAX = np.deg2rad(CFG["flight"]["tilt_max_deg"])
+TAN_TILT = float(np.tan(TILT_MAX))
 E3 = np.array([0.0, 0.0, 1.0])
 
-# rotor: trước-phải, sau-trái (quay ngược kim), trước-trái, sau-phải (quay thuận kim)
+# rotors: front-right, back-left (counter-clockwise), front-left, back-right (clockwise)
 _a = ARM / np.sqrt(2)
 _X, _Y, _S = np.array([_a, -_a, _a, -_a]), np.array([_a, -_a, -_a, _a]), np.array([1.0, 1.0, -1.0, -1.0])
-ALLOC = np.array([np.ones(4), -_Y, _X, _S * K_Q])               # [T, tau_x, tau_y, tau_z] = ALLOC @ lực 4 rotor
+ALLOC = np.array([np.ones(4), -_Y, _X, _S * K_Q])               # [T, tau_x, tau_y, tau_z] = ALLOC @ rotor forces
 ALLOC_INV = np.linalg.inv(ALLOC)
 
 
@@ -33,11 +35,11 @@ def hat(w):
 
 
 def expm_so3(w):
-    th = np.linalg.norm(w)
+    th = np.sqrt(w @ w)
     if th < 1e-9:
         return np.eye(3) + hat(w)
     K = hat(w / th)
-    return np.eye(3) + np.sin(th) * K + (1 - np.cos(th)) * K @ K
+    return np.eye(3) + np.sin(th) * K + (1 - np.cos(th)) * (K @ K)
 
 
 def yaw_rot(psi):
@@ -46,28 +48,30 @@ def yaw_rot(psi):
 
 
 class Quad:
-    """Trạng thái thật của máy bay."""
+    """True vehicle state."""
 
-    def __init__(self, p, v, psi):
+    def __init__(self, p, v, psi, d2=None):
         self.p, self.v = np.array(p, float), np.array(v, float)
         self.R, self.om = yaw_rot(psi), np.zeros(3)
-        self.f = np.full(4, M * G / 4)                           # lực từng rotor
+        self.f = np.full(4, M * G / 4)                           # force of each rotor
+        self.d2 = D2.copy() if d2 is None else np.array(d2, float)
 
     def step(self, f_cmd, wind, dt):
-        """Tiến một bước; trả về lực riêng trong hệ thân (thứ gia tốc kế lý tưởng đo được)."""
+        """Advance one step; returns the specific force in body axes (what an ideal accelerometer measures)."""
         self.f += (np.clip(f_cmd, 0, T_MAX) - self.f) * (dt / TAU_ROTOR)
-        T, tau = (ALLOC @ self.f)[0], (ALLOC @ self.f)[1:]
-        u = self.R.T @ (self.v - wind)                           # vận tốc so với không khí, hệ thân
-        sf = np.array([0, 0, -T]) / M - D2 * np.linalg.norm(u) * u / M
+        Tt = ALLOC @ self.f
+        u = self.R.T @ (self.v - wind)                           # air-relative velocity, body axes
+        sf = -self.d2 * (np.sqrt(u @ u) / M) * u
+        sf[2] -= Tt[0] / M
         self.v += (G * E3 + self.R @ sf) * dt
         self.p += self.v * dt
-        self.om += np.linalg.solve(J, tau - np.cross(self.om, J @ self.om)) * dt
+        self.om += (Tt[1:] - np.cross(self.om, J_DIAG * self.om)) / J_DIAG * dt
         self.R = self.R @ expm_so3(self.om * dt)
         return sf
 
 
 class Controller:
-    """PID nhiều tầng. Mọi hệ số: design."""
+    """Cascaded PID. Every gain is a design choice."""
     KP_POS = np.array([0.95, 0.95, 1.0])       # 1/s
     KP_VEL = np.array([1.8, 1.8, 4.0])         # 1/s
     KI_VEL = np.array([0.4, 0.4, 2.0])         # 1/s^2
@@ -77,36 +81,40 @@ class Controller:
 
     def __init__(self, hold_xy=True):
         self.i_vel = np.zeros(3)
-        if not hold_xy:                                          # chỉ bám vận tốc ngang, không kéo về vị trí
-            self.KP_POS = np.array([0.0, 0.0, 1.0])
+        self.hold_xy = hold_xy                 # False: track horizontal velocity only, do not pull back to a position
 
-    def __call__(self, q, p_sp, v_sp, a_sp, psi_sp, dt):
-        v_cmd = v_sp + self.KP_POS * (p_sp - q.p)
-        e_v = v_cmd - q.v
-        f = a_sp + self.KP_VEL * e_v + self.i_vel - G * E3       # lực riêng mong muốn, hệ đất
+    def __call__(self, q, p_sp, v_sp, a_sp, psi_sp, dt, nav=None):
+        """nav = (p_xy, v_xy): horizontal navigation estimate used by the outer loops instead of the truth."""
+        p, v = q.p, q.v
+        if nav is not None:
+            p = np.array([nav[0][0], nav[0][1], q.p[2]])
+            v = np.array([nav[1][0], nav[1][1], q.v[2]])
+        kp = self.KP_POS if self.hold_xy else self.KP_POS * E3
+        e_v = v_sp + kp * (p_sp - p) - v
+        f = a_sp + self.KP_VEL * e_v + self.i_vel - G * E3       # desired specific force, earth axes
         f[2] = min(f[2], -0.3 * G)
-        lim = -f[2] * np.tan(TILT_MAX)
+        lim = -f[2] * TAN_TILT
         h = np.hypot(f[0], f[1])
         sat = h > lim
         if sat:
             f[:2] *= lim / h
-        if not sat:                                              # chống tích phân tràn khi chạm giới hạn nghiêng
+        else:                                                    # anti-windup while the tilt limit is active
             self.i_vel = np.clip(self.i_vel + self.KI_VEL * e_v * dt, -6, 6)
-        zb = -f / np.linalg.norm(f)
+        zb = -f / np.sqrt(f @ f)
         yb = np.cross(zb, [np.cos(psi_sp), np.sin(psi_sp), 0.0])
-        yb /= np.linalg.norm(yb)
+        yb /= np.sqrt(yb @ yb)
         Rd = np.column_stack([np.cross(yb, zb), yb, zb])
         E = Rd.T @ q.R - q.R.T @ Rd
         e_R = 0.5 * np.array([E[2, 1], E[0, 2], E[1, 0]])
         om_sp = np.clip(-self.KP_ATT * e_R, -self.RATE_MAX, self.RATE_MAX)
-        tau = J @ (self.KP_RATE * (om_sp - q.om)) + np.cross(q.om, J @ q.om)
-        T = max(0.0, -M * f @ q.R[:, 2])
-        return ALLOC_INV @ np.concatenate([[T], tau]), sat
+        tau = J_DIAG * (self.KP_RATE * (om_sp - q.om)) + np.cross(q.om, J_DIAG * q.om)
+        T = max(0.0, -M * (f @ q.R[:, 2]))
+        return ALLOC_INV @ np.array([T, tau[0], tau[1], tau[2]]), sat
 
 
 def fly(ref, wind, T, dt=0.004, alt=50.0, hold_xy=True):
-    """Bay theo quỹ đạo ref(t) -> (p, v, a, psi) ngang 2 chiều, giữ độ cao alt. wind(t) -> vectơ 3 chiều NED.
-    Trả về nhật kí (mỗi bước): t, p, v, v_ref, p_ref, psi, tilt, tốc độ khí, lực riêng hệ thân, lực rotor, chạm giới hạn."""
+    """Follow ref(t) -> (p, v, a, psi) in the horizontal plane at constant altitude. wind(t) -> NED 3-vector.
+    Returns a log per step: t, p, v, p_ref, v_ref, psi, tilt, airspeed, body specific force, rotor forces, saturation."""
     p0, v0, _, psi0 = ref(0.0)
     q, c = Quad([*p0, -alt], [*v0, 0.0], psi0), Controller(hold_xy)
     n = int(T / dt)

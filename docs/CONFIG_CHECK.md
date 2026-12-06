@@ -1,46 +1,46 @@
-# Kiểm tra cấu hình UAV
+# UAV configuration check
 
-Ngày 2026-12-06. Cấu hình ở `config/uav.toml` dùng lại các **giá trị có nguồn công bố** mà dự án trước đã thu thập (khung SK8 của Chen & Bai, bộ cảm biến Pixhawk 4). Không dùng mã và không dùng kết quả chạy của dự án đó.
+Date 2026-12-06. The configuration in `config/uav.toml` uses **values with published sources** (the SK8 airframe of Chen & Bai, the Pixhawk 4 sensor set).
 
-## Đã kiểm bằng tính toán (`scripts/check_config.py`)
+## Checked by calculation (`scripts/check_config.py`)
 
-| Mục | Kết quả |
+| Item | Result |
 |---|---|
-| Lực treo mỗi rotor | 19,39 N, nằm trong bảng rotor, ứng với ga 56,0 % |
-| Tỉ số lực đẩy / trọng lượng | 2,72 |
-| Bảng rotor: T / ω² | gần hằng, lệch 6,5 % giữa các hàng |
-| Góc nghiêng cân bằng trong gió | 6,6° ở 5 m/s; 12,8° ở 7 m/s; 24,9° ở 10 m/s |
-| Hai cách khớp lực cản ở 7 m/s | trục x: 17,6 N và 19,2 N; trục y: 13,7 N và 10,1 N; trục z: 17,1 N và 18,7 N |
-| Tốc độ khí tối đa (nghiêng 45°) | 14,7 m/s |
-| GNSS | CEP 2,5 m ứng với độ lệch chuẩn 2,12 m mỗi trục |
+| Hover thrust per rotor | 19.39 N, inside the rotor table, corresponding to 56.0 % throttle |
+| Thrust-to-weight ratio | 2.72 |
+| Rotor table: T / ω² | nearly constant, 6.5 % spread between rows |
+| Equilibrium tilt angle in wind | 6.6° at 5 m/s; 12.8° at 7 m/s; 24.9° at 10 m/s |
+| The two drag fits at 7 m/s | x axis: 17.6 N and 19.2 N; y axis: 13.7 N and 10.1 N; z axis: 17.1 N and 18.7 N |
+| Maximum airspeed (45° tilt) | 14.7 m/s |
+| GNSS | CEP 2.5 m corresponds to a standard deviation of 2.12 m per axis |
 
-Các giá trị nhất quán với nhau về mặt vật lý.
+The values are physically consistent with each other.
 
-## Chưa kiểm với nguồn gốc
+## Not yet checked against the original source
 
-Các giá trị dưới đây mới được chép từ ghi chép của dự án trước. Cần mở nguồn gốc ra đối chiếu trước khi dùng trong bài báo.
+The values below were copied from secondary notes and have not yet been checked against the original source. The original sources must be opened and compared before use in a paper.
 
-| Nguồn | Giá trị | Việc cần làm |
+| Source | Values | To do |
 |---|---|---|
-| CB: Chen & Bai, IEEE TAES 62 (2026) 528–537, doi:10.1109/TAES.2025.3623086 | khối lượng, khoảng cách động cơ, D2, D1, tần số cảm biến, tốc độ gió hiệu chỉnh | cần PDF (bài trả phí) |
-| ICM: ICM-20689 DS-000114 rev 2.2 | toàn bộ mục `[imu]` | đối chiếu Bảng 1 và 2 |
-| UBX: u-blox NEO-M8 UBX-15031086 | CEP 2,5 m | đối chiếu Bảng 1 |
-| IST, MS: IST8310 v1.5, MS5611-01BA03 | mục `[mag]`, `[baro]` | đối chiếu |
-| TM: bảng thử T-Motor MN505-S KV320 | toàn bộ mục `[rotor]` | đối chiếu trang sản phẩm |
+| CB: Chen & Bai, IEEE TAES 62 (2026) 528–537, doi:10.1109/TAES.2025.3623086 | mass, motor distance, D2, D1, sensor rates, calibration wind speeds | PDF needed (paywalled paper) |
+| ICM: ICM-20689 DS-000114 rev 2.2 | the whole `[imu]` section | compare with Tables 1 and 2 |
+| UBX: u-blox NEO-M8 UBX-15031086 | CEP 2.5 m | compare with Table 1 |
+| IST, MS: IST8310 v1.5, MS5611-01BA03 | sections `[mag]`, `[baro]` | compare |
+| TM: T-Motor MN505-S KV320 test table | the whole `[rotor]` section | compare with the product page |
 
-## Điểm cần lưu ý cho nghiên cứu này
+## Points to note for this study
 
-1. **Giới hạn tốc độ khí 14,7 m/s.** Gió cộng tốc độ bay ngược gió phải thấp hơn mức này. Với tốc độ bay vào 5 m/s, gió ngược tối đa khoảng 9,7 m/s. Lớp gió mạnh của dữ liệu thật phải được chọn theo giới hạn này.
-2. **Lực cản chỉ được hiệu chỉnh ở 6,13–8,49 m/s.** Lưới tốc độ 2–8 m/s cộng gió sẽ đi ra ngoài khoảng đó. Các bài đã đọc cho thấy hệ số cản đổi theo tốc độ (Faessler 2018; Bramati 2024), nên mô hình thật của mô phỏng không nên dùng đúng một hệ số cố định mà bộ ước lượng cũng dùng.
-3. **Trục y lệch 26 % giữa hai cách khớp** ở 7 m/s. Đây là mức bất định thực của mô hình cản, lớn hơn mức 15 % đang đặt.
-4. **Thiếu sai số vận tốc GNSS.** Pha ước lượng dùng vận tốc GNSS, nhưng cấu hình mới chỉ có sai số vị trí. Cần lấy từ datasheet NEO-M8.
-5. **Mô-men quán tính chưa có nguồn.** Dự án trước ước từ hình học khung với các khối lượng giả định. Cần tìm nguồn hoặc quét độ nhạy.
-6. **Độ lệch gia tốc kế trong lúc bay.** Mới có dung sai ban đầu và hệ số nhiệt. Chưa có mô hình trôi theo thời gian có nguồn.
-7. **Sai số hướng mũi 1° là lựa chọn thiết kế**, chưa có nguồn đo trên quadrotor đang bay.
-8. **Khung nặng 7,9 kg.** Thời hằng m/D1 khoảng 2,9 s. Các bài hiệu chỉnh hình bay đã đọc phần lớn dùng máy nhỏ hơn nhiều; cần cân nhắc thêm một khung nhỏ để kết luận về hình bay không phụ thuộc một máy.
+1. **Airspeed limit 14.7 m/s.** Wind plus upwind flight speed must stay below this. With an inbound speed of 5 m/s, the maximum headwind is about 9.7 m/s. The strong-wind class of the real data must be chosen within this limit.
+2. **Drag was calibrated only at 6.13–8.49 m/s.** The 2–8 m/s speed grid plus wind goes outside that range. The papers read show that the drag coefficient changes with speed (Faessler 2018; Bramati 2024), so the truth model of the simulation should not use exactly the one fixed coefficient that the estimator also uses.
+3. **The y axis differs by 26 % between the two fits** at 7 m/s. This is the real uncertainty of the drag model, larger than the 15 % currently set.
+4. **GNSS velocity error is missing.** The estimation phase uses GNSS velocity, but the configuration only has the position error. It must be taken from the NEO-M8 datasheet.
+5. **The moments of inertia have no source.** They are an estimate from the frame geometry with assumed masses. A source must be found, or a sensitivity sweep run.
+6. **In-flight accelerometer offset.** Only the initial tolerance and the temperature coefficient are available. There is no sourced model of drift over time.
+7. **The 1° heading error is a design choice**; there is no measured source for a quadrotor in flight.
+8. **The airframe weighs 7.9 kg.** The time constant m/D1 is about 2.9 s. Most of the pattern-calibration papers read used much smaller vehicles; adding a small airframe should be considered so that conclusions about the pattern do not depend on one vehicle.
 
-## Bổ sung 2026-12-06 (sau khi đọc bài hội nghị của Chen, Revard, Bai, Jacob)
+## Addendum 2026-12-06 (after reading the conference paper by Chen, Revard, Bai, Jacob)
 
-9. **Nghi vấn hệ số ½ρ ở lực cản.** Bài hội nghị cùng nhóm, cùng máy SK8 (cùng đa thức lực đẩy 78,2270; 1,0525; …) viết $f_d = -\tfrac12\rho\,D\,\lVert v_r\rVert v_r$ với $D = \mathrm{diag}(0{,}36;\ 0{,}28;\ 0{,}35)$. Theo cách viết đó $D$ có đơn vị m² và lực cản ở 7 m/s chỉ là 10,8 N (trục x), không phải 17,6 N như `config/uav.toml` đang hiểu (coi 0,36 là N·s²/m²). Hai cách hiểu lệch nhau 1,63 lần. Phải đọc bài TAES 2026 để biết cách nào đúng; cho tới lúc đó coi hệ số cản của khung này là chưa chắc chắn.
-10. **Sai số vận tốc GNSS đã có nguồn tạm:** 0,05 m/s cho NEO-M8N (Wetz và cộng sự 2021, Bảng B1). Cần đối chiếu datasheet.
-11. Bài hội nghị không in khối lượng, mật độ không khí, Q, R.
+9. **Doubt about the ½ρ factor in the drag.** The conference paper by the same group, on the same SK8 vehicle (same thrust polynomial 78.2270; 1.0525; …), writes $f_d = -\tfrac12\rho\,D\,\lVert v_r\rVert v_r$ with $D = \mathrm{diag}(0.36,\ 0.28,\ 0.35)$. Written that way, $D$ has units of m² and the drag at 7 m/s is only 10.8 N (x axis), not 17.6 N as `config/uav.toml` currently reads it (treating 0.36 as N·s²/m²). The two readings differ by a factor of 1.63. The TAES 2026 paper must be read to know which is right; until then the drag coefficient of this airframe is to be treated as uncertain.
+10. **GNSS velocity error now has a provisional source:** 0.05 m/s for the NEO-M8N (Wetz et al. 2021, Table B1). To be compared with the datasheet.
+11. The conference paper does not print the mass, air density, Q or R.

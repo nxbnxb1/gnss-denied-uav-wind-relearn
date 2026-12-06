@@ -1,0 +1,176 @@
+"""Merge the shard results of a grid and write the report (markdown) with paired comparisons.
+
+Statistics: for two methods on the SAME flight (same wind, same vehicle, same sensor noise) the paired log-ratio of
+the blind distance is taken; the report gives its median as a percentage and a 90 % bootstrap interval, resampling
+whole clusters (a measured day, or a Dryden case) because flights inside a cluster are not independent.
+Verdicts: "benefit" (interval above 0), "harmful" (below 0), "negligible" (inside +-5 %), otherwise "unclear".
+Usage: python scripts/merge_grid.py results/ [--train models/train_report.json] > report.md"""
+import argparse
+import csv
+import glob
+import json
+import sys
+from collections import defaultdict
+
+import numpy as np
+
+COMPARE = [("S1", "S0", "pattern flight vs none (baseline filter)"), ("S2", "S1", "observer (Block 1) vs baseline filter"),
+           ("S3", "S2", "classical inflation vs plain observer"), ("S4", "S2", "AI vs plain observer"),
+           ("S4", "S3", "AI vs classical inflation"), ("S4", "S1", "full method vs baseline filter after pattern"),
+           ("S5", "S4", "oracle vs full method (head-room left)")]
+ABL = [("S4-noD", "S4", "AI without shift"), ("S4-noS", "S4", "AI without inflation"), ("S4-noQ", "S4", "AI with default q, no re-selection"),
+       ("S4-noSw", "S4", "AI without branch re-selection in blind flight"), ("S4-1h", "S4", "single head instead of 9 wind bands"),
+       ("S4-noseq", "S4", "no sequence input (14 summary numbers only)"), ("S1k", "S1", "baseline filter with k as online states"),
+       ("S2kb", "S2", "hand over k and b only, keep the filter's wind"),
+       ("S2+w", "S2", "ORACLE true wind"), ("S2+k", "S2", "ORACLE true drag coefficient"), ("S2+b", "S2", "ORACLE true bias")]
+
+
+def load(folder):
+    rows = []
+    for f in sorted(glob.glob(f"{folder}/**/*.csv", recursive=True)):
+        rows += list(csv.DictReader(open(f)))
+    return rows
+
+
+def cluster(r):
+    return f"{r['wind_set']}-{r['wind_day']}" if r["wind_kind"] == "measured" else f"dryden-{r['case_id']}"
+
+
+def paired(by_flight, a, b, key, sel=lambda r: True):
+    """Returns (log ratios, cluster labels) over flights that have both methods."""
+    x, c = [], []
+    for fl in by_flight.values():
+        if a in fl and b in fl and sel(fl[a]):
+            x.append(np.log(max(float(fl[a][key]), 1.0) / max(float(fl[b][key]), 1.0)))
+            c.append(cluster(fl[a]))
+    return np.array(x), np.array(c)
+
+
+def boot(x, c, n=2000, seed=0):
+    if len(x) < 5:
+        return None
+    rng = np.random.default_rng(seed)
+    groups = [x[c == g] for g in np.unique(c)]
+    med = []
+    for _ in range(n):
+        pick = rng.integers(0, len(groups), len(groups))
+        med.append(np.median(np.concatenate([groups[i] for i in pick])))
+    lo, hi = np.percentile(med, [5, 95])
+    return np.median(x), lo, hi, len(x), len(groups)
+
+
+def verdict(lo, hi):
+    if lo > 0:
+        return "benefit"
+    if hi < 0:
+        return "harmful"
+    if lo > np.log(0.95) and hi < np.log(1.05):
+        return "negligible"
+    return "unclear"
+
+
+def pct(v):
+    return f"{100 * (np.exp(v) - 1):+.0f} %"
+
+
+def table(by_flight, pairs, key, sel=lambda r: True):
+    out = ["| Comparison | A vs B | Median change of blind distance | 90 % interval | Flights (clusters) | Verdict |", "|---|---|---|---|---|---|"]
+    for a, b, text in pairs:
+        r = boot(*paired(by_flight, a, b, key, sel))
+        if r is None:
+            out.append(f"| {text} | {a} vs {b} | – | – | too few | – |")
+        else:
+            m, lo, hi, n, g = r
+            out.append(f"| {text} | {a} vs {b} | {pct(m)} | {pct(lo)} … {pct(hi)} | {n} ({g}) | {verdict(lo, hi)} |")
+    return out
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("folder")
+    ap.add_argument("--train", default="")
+    a = ap.parse_args()
+    rows = load(a.folder)
+    errs = [r for r in rows if r["method"] == "ERROR"]
+    rows = [r for r in rows if r["method"] != "ERROR"]
+    by_flight = defaultdict(dict)
+    for r in rows:
+        by_flight[r["flight_id"]][r["method"]] = r
+    P = print
+    shards = {r["shard"]: (int(r["done"]), int(r["planned"])) for r in rows}
+    done, planned = sum(v[0] for v in shards.values()), sum(v[1] for v in shards.values())
+    P(f"# Grid report\n\nCommit `{rows[0]['commit']}`, grid `{rows[0]['grid']}`. Flights finished: {done} of {planned} planned in {len(shards)} shards; "
+      f"{len(rows)} result rows; {len(errs)} flights raised an error.\n")
+    sets = defaultdict(int)
+    for fl in by_flight.values():
+        r = next(iter(fl.values())); sets[r["wind_set"]] += 1
+    P("Wind: " + ", ".join(f"{k} {v} flights" for k, v in sorted(sets.items())) + ".\n")
+
+    P("## 1. Checks\n")
+    # placebo: S0 never flies the pattern, so it must not depend on the pattern factor
+    s0 = defaultdict(set)
+    for fl in by_flight.values():
+        if "S0" in fl:
+            r = fl["S0"]; s0[(r["case_id"], r["T_C"], r["V_D"], r["scale"])].add(round(float(r["L100"]), 6))
+    multi = [v for v in s0.values()]
+    P(f"- Placebo / determinism: S0 (no pattern) gave identical results across pattern levels and machines in "
+      f"{sum(len(v) == 1 for v in multi)} of {len(multi)} groups.")
+    worse = tot = 0
+    for fl in by_flight.values():
+        if "S5" in fl:
+            for m, r in fl.items():
+                if m != "S5" and not m.startswith("S2+"):
+                    tot += 1
+                    worse += float(r["L100"]) > float(fl["S5"]["L100"]) * 1.02 and fl["S5"]["cens100"] == "0"
+    P(f"- Oracle: a realistic method beat the full oracle S5 by more than 2 % in {worse} of {tot} cases "
+      f"({100 * worse / max(tot, 1):.1f} %; should be small).")
+    P(f"- Censoring (still inside the corridor at the time limit), W = 100 m: "
+      + ", ".join(f"{m} {100 * np.mean([r['cens100'] == '1' for r in rows if r['method'] == m]):.0f} %" for m in ("S0", "S1", "S2", "S4", "S5")) + ".\n")
+
+    for key, name in (("L100", "W = 100 m"), ("L200", "W = 200 m")):
+        P(f"## 2. Blind distance, {name}\n")
+        P("| Method | Median [m] | 25 % | 75 % | Flights | Median wind error at hand-over [m/s] | k error | bias error [m/s²] |\n|---|---|---|---|---|---|---|---|")
+        for m in ["S0", "S1", "S2", "S3", "S4", "S5"]:
+            v = np.array([float(r[key]) for r in rows if r["method"] == m])
+            if len(v):
+                e = [np.median([float(r[k]) for r in rows if r["method"] == m]) for k in ("err_w", "err_k", "err_b")]
+                P(f"| {m} | {np.median(v):.0f} | {np.percentile(v, 25):.0f} | {np.percentile(v, 75):.0f} | {len(v)} | {e[0]:.2f} | {100 * e[1]:.0f} % | {e[2]:.2f} |")
+        P("\nPaired comparisons, all wind:\n")
+        P("\n".join(table(by_flight, COMPARE, key)))
+        for kind in ("measured", "dryden"):
+            P(f"\nPaired comparisons, {kind} wind only:\n")
+            P("\n".join(table(by_flight, COMPARE, key, lambda r, kind=kind: r["wind_kind"] == kind)))
+        P("")
+
+    P("## 3. Factors (median blind distance [m], W = 100 m)\n")
+    for fac in ("pattern", "T_C", "V_D", "wind_set"):
+        levels = sorted({r[fac] for r in rows})
+        P(f"| Method | " + " | ".join(f"{fac}={l}" for l in levels) + " |\n|" + "---|" * (len(levels) + 1))
+        for m in ["S0", "S1", "S2", "S3", "S4", "S5"]:
+            P(f"| {m} | " + " | ".join(f"{np.median([float(r['L100']) for r in rows if r['method'] == m and r[fac] == l] or [np.nan]):.0f}" for l in levels) + " |")
+        P("")
+    P("Wind speed class (mean wind during the pattern):\n")
+    P("| Method | < 3 m/s | 3–6 m/s | ≥ 6 m/s |\n|---|---|---|---|")
+    for m in ["S0", "S1", "S2", "S3", "S4", "S5"]:
+        cells = []
+        for lo, hi in ((0, 3), (3, 6), (6, 99)):
+            v = [float(r["L100"]) for r in rows if r["method"] == m and lo <= float(r["wind_speed"]) < hi]
+            cells.append(f"{np.median(v):.0f} (n={len(v)})" if v else "–")
+        P(f"| {m} | " + " | ".join(cells) + " |")
+
+    P("\n## 4. Component study (sweep pattern, 120 s; W = 100 m)\n")
+    P("\n".join(table(by_flight, ABL, "L100")))
+    P("\nSame, W = 200 m:\n")
+    P("\n".join(table(by_flight, ABL, "L200")))
+
+    if a.train:
+        t = json.load(open(a.train))
+        P(f"\n## 5. AI training (Dryden only)\n\nTraining flights {t['n_train']}, validation flights {t['n_val']}. "
+          f"Validation loss of Block 1 alone (network output zero): {t['val_nll_block1_only']:.2f}.\n")
+        P("| Network | Parameters | Validation loss |\n|---|---|---|")
+        for k, v in t["models"].items():
+            P(f"| {k} | {v['params']} | {v['val_nll']:.2f} |")
+        P("\nLearning curve of the full network (validation loss by number of training flights): "
+          + ", ".join(f"{k}: {v:.2f}" for k, v in t["curve"].items()) + ".")
+    if errs:
+        P("\n## Errors\n\n" + "\n".join(f"- flight {e['flight_id']}: {e.get('error', '')}" for e in errs[:20]))

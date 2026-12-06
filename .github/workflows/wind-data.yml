@@ -1,7 +1,7 @@
 name: wind-data
-# Tải 3 bộ gió (MoTUS, PIANO EC_Centre, Hartheim), nén gọn, thống kê. Mỗi bộ một job và một cache riêng,
-# để một bộ hỏng không chặn bộ khác. Workflow thí nghiệm lấy lại bằng actions/cache/restore với
-# path data/wind/<bộ> và restore-keys: wind-v2-<bộ>-
+# Download 3 wind sets (MoTUS, PIANO EC_Centre, Hartheim), compress them, compute statistics. One job and one cache per set,
+# so that one failing set does not block the others. Experiment workflows retrieve them with actions/cache/restore using
+# path data/wind/<set> and restore-keys: wind-v2-<set>-
 on:
   workflow_dispatch:
 permissions:
