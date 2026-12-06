@@ -55,6 +55,12 @@ $k$ là hệ số cản chia khối lượng. $b$ gộp độ lệch gia tốc k
 | chuỗi phần dư $r_k = a_k - h_k(\hat\theta_{LS})$ | n×2 |
 | chuỗi $\hat u_k$ (tốc độ khí ước lượng, hệ thân) | n×2 |
 
+**Nguồn gốc và mức độ mới.**
+- Phương pháp giải (bình phương tối thiểu phi tuyến, Gauss–Newton có tiên nghiệm) là kinh điển, rất phổ biến; không phải đóng góp.
+- Mô hình đo (lực cản -> tốc độ khí -> gió) có sẵn trong PX4 EKF2 và trong Chen, Revard, Bai, Jacob (cùng máy SK8). Cả hai giữ hệ số cản CỐ ĐỊNH và ước lượng liên tục từng mẫu.
+- Ý "ước lượng dòng chảy từ độ lệch giữa vị trí thật và vị trí tự tính" có ở tàu lượn dưới nước (Merckelbach 2016).
+- Khác ở đây: (1) tìm đồng thời gió, hệ số cản và độ lệch phép đo; (2) tìm theo lô trên một hình bay được chọn để tách ba thứ đó; (3) trả ra hiệp phương sai đủ 6×6 và phần dư để khối sau dùng. Đây là cải tiến về cách dùng, không phải thuật toán mới.
+
 **Điểm yếu đã biết** (lí do cần Khối 2): bước 2–3 coi gió là hằng và nhiễu là độc lập giữa các mẫu. Gió thật có giật kéo dài nhiều giây và đổi dần, nên $P_{LS}$ quá tự tin và $\hat w$ là gió trung bình của lúc bay hình chứ chưa chắc là gió lúc bay mù.
 
 ## 2. Khối 2: mô-đun AI
@@ -110,6 +116,9 @@ $$\mathcal L = \sum_\tau \Big[ e_\tau^\top S_\tau^{-1} e_\tau + \log\det S_\tau 
 
   $\Sigma_w$ là độ bất định của gió ngay lúc bàn giao, $q_w$ là tốc độ nó lớn lên. Mạng bị phạt cả khi quá tự tin lẫn khi quá dè dặt.
 - Gió đo thật (MoTUS, PIANO, Hartheim) chỉ dùng để kiểm tra.
+- Số mẫu: dự kiến 20 000 chuyến huấn luyện + 2 000 kiểm tra; chốt bằng đường cong học (2 000, 5 000, 10 000, 20 000).
+- Dải gió nền: mỗi chuyến một mức gió nền, gió dao động quanh mức đó; mức gió nền thay đổi giữa các chuyến (0–10 m/s). Mạng nhận mức gió do Khối 1 đo làm đầu vào, nên không phải đoán hôm đó gió mạnh hay yếu.
+- Phép thử "rộng hay hẹp": huấn luyện một mạng chỉ với gió nền 6–9 m/s và một mạng với 0–10 m/s (cùng số mẫu trong dải 6–9), rồi thử cả hai trên ngày gió 6–9 và ngày gió khác. Nếu mạng rộng kém rõ trong dải 6–9 thì đổi sang nhiều mạng hẹp chọn theo mức gió Khối 1 đo.
 
 **Chi phí khi bay:** một lần suy luận, dưới 10 nghìn phép nhân-cộng mỗi mẫu, vài mili giây trên vi điều khiển; bộ nhớ khoảng 40 kB.
 
