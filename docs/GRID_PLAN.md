@@ -141,6 +141,17 @@ Differences from the plan above, decided while writing the code:
 - Measured speed: about 2 s of computing per training flight and about 15 s per flight with 9 methods on one core.
 - Jobs: `smoke` (determinism, oracle and near-ideal checks) → `gen` (20 shards of training flights) → `train` (three networks + learning curve) → `fly` (20 shards) → `merge` (report).
 
+## 5b. Second trial (architecture v2, 2026-12-06)
+
+Same wind cases, patterns, durations, speeds and causal controls as the first trial. Changes:
+
+- Methods: S0, S1, S2, S4, S5 on every flight; component study S1k, S4-hand, S4-blind, S4-rep, S4-1h, S4-noins,
+  S1+w, S1+kb on sweep, 120 s, 5 and 8 m/s (see [ARCHITECTURE.md](ARCHITECTURE.md) section 6). S3 and the v1
+  ablations are gone with the v1 design.
+- Training: 10,000 Dryden flights (pattern + 150 s blind), 30 epochs, three networks (full, 1h, noins) and the
+  learning curve at 25/50/100 %. Training and validation loss are both recorded.
+- Oracles are built on the baseline filter (S1), no longer on the observer.
+
 ## 6. Cost on GitHub
 
 - Private repository: the free plan has 2,000 minutes per month. The small grid costs about 800–1,800 minutes, nearly the whole quota; the final grid costs about 24,000 minutes, which is not enough.

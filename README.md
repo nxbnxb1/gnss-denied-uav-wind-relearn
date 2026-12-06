@@ -7,14 +7,14 @@ A simulation study for a quadrotor. This is an **extension** placed on top of a 
 1. The UAV flies its normal mission. The extension is off and collects no data.
 2. The UAV flies into the GNSS-denied zone.
 3. The UAV flies back out to the zone with GNSS.
-4. In the GNSS zone, the UAV flies a predefined pattern to estimate the wind, the drag coefficient and the accelerometer offset. The small AI module is switched on only in this step.
-5. The UAV flies straight into the GNSS-denied zone. The metric is the distance flown before the position error exceeds half the corridor width.
+4. In the GNSS zone, the UAV flies a predefined pattern to estimate the wind, the drag coefficient and the accelerometer offset. The small AI module is switched on at this step; it reads raw sensor data only.
+5. The UAV flies straight into the GNSS-denied zone; the AI module keeps reporting the wind to the filter. The metric is the distance flown before the position error exceeds half the corridor width.
 
 ## Research questions
 
 - Does flying out to estimate and then flying in go farther than flying straight in?
 - Which pattern, which speed, and for how long? Answered with an experiment grid.
-- What does the small AI module add over a least-squares estimate?
+- What does the small AI module add over the baseline filter and over a least-squares estimate?
 - If the sensors are nearly ideal (errors below 1 %), how much error remains?
 - How does it compare with published methods?
 
@@ -25,7 +25,7 @@ A simulation study for a quadrotor. This is an **extension** placed on top of a 
 | [docs/DESIGN.md](docs/DESIGN.md) | Study design: procedure, grid, baselines, AI module, metrics |
 | [docs/LITERATURE.md](docs/LITERATURE.md) | Papers read in full and what was taken from them |
 | [docs/CONFIG_CHECK.md](docs/CONFIG_CHECK.md) | Results of the UAV configuration check and open points |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture of the observer and the AI module: inputs, outputs, formulas of each block |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture: baseline filter + AI module that reads raw sensor data (v2); [v1](docs/ARCHITECTURE_v1.md) is superseded |
 | [docs/GRID_PLAN.md](docs/GRID_PLAN.md) | Plan for the small (trial) grid and the final grid, causal principles |
 | [docs/results/](docs/results/) | Reports of grid runs, with a reading of each result |
 | [docs/SIM.md](docs/SIM.md) | Flight simulation: dynamics, controller, test-flight results |
