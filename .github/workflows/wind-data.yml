@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: data/wind
           key: wind-v1-${{ github.run_id }}
@@ -22,13 +22,23 @@ jobs:
       - run: sudo apt-get install -y -q libarchive-tools
       - run: pip install -q -r requirements.txt
       - run: python scripts/get_wind.py piano
+        continue-on-error: true
       - run: python scripts/get_wind.py motus
+        continue-on-error: true
       - run: python scripts/get_wind.py hartheim
-      - run: |
+        continue-on-error: true
+      - if: always()
+        run: |
           python scripts/wind_stats.py | tee wind_stats.md
           cat wind_stats.md >> "$GITHUB_STEP_SUMMARY"
           du -sh data/wind/*
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: wind-stats
           path: wind_stats.md
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: data/wind
+          key: wind-v1-${{ github.run_id }}-${{ github.run_attempt }}

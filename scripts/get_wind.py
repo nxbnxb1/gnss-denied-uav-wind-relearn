@@ -37,6 +37,19 @@ MAXF = int(os.environ.get("WIND_MAX_FILES", "0"))
 Z = "https://zenodo.org/api/records/{}/files/{}/content"
 
 
+def fetch(url, headers=None, tries=8):
+    """urlopen có thử lại: Zenodo thỉnh thoảng trả lỗi 5xx hoặc 429."""
+    import time
+    for k in range(tries):
+        try:
+            return urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=120)
+        except Exception as e:                      # noqa: BLE001
+            if k == tries - 1:
+                raise
+            print(f"  thử lại ({k + 1}) sau lỗi: {e}", flush=True)
+            time.sleep(min(120, 5 * 2 ** k))
+
+
 def grid(fs):
     return np.full((86400 * fs, 3), MISSING, dtype=np.int16)
 
@@ -68,7 +81,7 @@ def save(out, name, day, g, fs):
 # ---------------------------------------------------------------- MoTUS
 def motus(out, rng):
     api = "https://zenodo.org/api/records/1033386"
-    keys = sorted(f["key"] for f in json.load(urllib.request.urlopen(api))["files"])
+    keys = sorted(f["key"] for f in json.load(fetch(api))["files"])
     for key in sorted(rng.sample(keys, N_DAYS["motus"])):
         day = dt.date.fromisoformat(key[:10])
         if (out / "motus" / f"{day}.npz").exists():
@@ -76,7 +89,9 @@ def motus(out, rng):
         member = f"{day:%d%m%y}anem7_20Hz.txt"
         with tempfile.TemporaryDirectory() as tmp:
             arc = pathlib.Path(tmp) / "d.7z"
-            urllib.request.urlretrieve(Z.format(1033386, key), arc)
+            with fetch(Z.format(1033386, key)) as r, open(arc, "wb") as fo:
+                while chunk := r.read(1 << 22):
+                    fo.write(chunk)
             if subprocess.run(["bsdtar", "-xf", str(arc), "-C", tmp, member]).returncode:
                 print(f"motus {day}: thiếu {member}", flush=True)
                 continue
@@ -108,7 +123,7 @@ class HttpFile:
     """File chỉ đọc qua HTTP Range, để mở zip từ xa mà không tải cả gói."""
 
     def __init__(self, url):
-        r = urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-0"}))
+        r = fetch(url, {"Range": "bytes=0-0"})
         self.url, self.n, self.p = r.url, int(r.headers["Content-Range"].split("/")[1]), 0
 
     def seekable(self):
@@ -126,8 +141,7 @@ class HttpFile:
             k = self.n - self.p
         if k == 0 or self.p >= self.n:
             return b""
-        rq = urllib.request.Request(self.url, headers={"Range": f"bytes={self.p}-{min(self.n, self.p + k) - 1}"})
-        b = urllib.request.urlopen(rq).read()
+        b = fetch(self.url, {"Range": f"bytes={self.p}-{min(self.n, self.p + k) - 1}"}).read()
         self.p += len(b)
         return b
 
@@ -173,7 +187,7 @@ def hartheim(out, rng, azimuth=300.0, fs=20, year=2025):
             continue
         grids = {d: grid(fs) for d in todo}
         seen = {d: 0 for d in todo}
-        resp = urllib.request.urlopen(Z.format(18709856, f"{year}-{m:02d}.tar.gz"))
+        resp = fetch(Z.format(18709856, f"{year}-{m:02d}.tar.gz"))
         with tarfile.open(fileobj=resp, mode="r|gz") as tf:    # đọc theo dòng chảy, không lưu gói
             for mem in tf:
                 base = os.path.basename(mem.name)
