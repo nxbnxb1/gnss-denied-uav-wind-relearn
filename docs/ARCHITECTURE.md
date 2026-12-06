@@ -54,7 +54,7 @@ velocity changes when there is no GNSS. No filter or observer output enters the 
 
 - Trunk: three 1-D convolutions (11→16, kernel 7; 16→24, kernel 5; 24→32, kernel 5; stride 2 each), ReLU.
 - Pooling over time: mean (32), maximum (32), mean of the last 16 trunk steps ≈ last 26 s (32); plus 2 numbers
-  (time since the start of blind flight / 150 s, pattern duration / 120 s) → 98 features.
+  (time since the start of blind flight / 150 s, time with GNSS in the log / 150 s) → 98 features.
 - Coarse wind: one linear layer 98→2 gives a first wind guess; its speed W selects the wind band.
 - Nine wind-band heads (band j covers j−1 … j+1 m/s), each 98→32→16; the two bands next to W are blended with
   weights α_j = max(0, 1 − |W − c_j|). The band is chosen from the network's own guess because wind speed is not
@@ -65,7 +65,8 @@ velocity changes when there is no GNSS. No filter or observer output enters the 
 
 ## 4. Training (Dryden wind only)
 
-Each training flight: pattern with GNSS (sweep or circle, 60 or 120 s), then 150 s of blind flight steered by the
+Each training flight: pattern with GNSS (sweep or circle, 60 or 120 s), a 30 s run-in with GNSS to the entry
+heading and speed, then 150 s of blind flight steered by the
 baseline filter. The log is cut at blind times 0, 10, 20, 40, 60, 90, 120, 150 s. Labels: true wind at the cut
 (4 s mean), true drag coefficient, true biases. Loss: Gaussian negative log-likelihood of the 8 outputs plus the
 squared error of the coarse wind. The true wind is a label only.

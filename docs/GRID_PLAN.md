@@ -152,6 +152,16 @@ Same wind cases, patterns, durations, speeds and causal controls as the first tr
   learning curve at 25/50/100 %. Training and validation loss are both recorded.
 - Oracles are built on the baseline filter (S1), no longer on the observer.
 
+## 5c. Boundary fix (2026-12-06)
+
+GNSS is lost at a fixed boundary in space, not at a moment in time. Up to commit `1be0f12` the simulation cut GNSS
+the instant the pattern ended, so the turn to the entry heading and the speed change happened without GNSS, and
+the no-pattern vehicle (S0) also changed heading at the cut. Results of the first trial carry this flaw.
+
+Now every flight has a 30 s run-in with GNSS after the pattern: turn to the entry heading (shortest way, at most
+0.5 rad/s and 2 m/s² lateral), reach the entry speed (1.5 m/s²), then cross the boundary flying straight. S0 flies
+straight on the entry heading all the time and never turns. Blind distance is counted from the boundary.
+
 ## 6. Cost on GitHub
 
 - Private repository: the free plan has 2,000 minutes per month. The small grid costs about 800–1,800 minutes, nearly the whole quota; the final grid costs about 24,000 minutes, which is not enough.

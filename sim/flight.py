@@ -19,7 +19,9 @@ from .wind import Wind, dryden
 DT = 0.01                    # s, truth and control step
 ALT = 50.0                   # m
 T_CRUISE = 20.0              # s, straight flight with GNSS before the pattern
-T_ALIGN = 320.0              # s, wind time of hand-over (cruise + longest pattern)
+T_RUN = 30.0                 # s, run-in with GNSS after the pattern: turn to the entry heading, reach the entry speed
+A_RUN = 1.5                  # m/s^2, speed change during the run-in
+T_ALIGN = 320.0              # s, wind time of the boundary crossing (cruise + longest pattern + run-in fit before it)
 T_BLIND = 240.0              # s, longest blind leg simulated
 T_TAIL = 130.0               # s, wind kept after the blind leg start for labels (longest lead time + window)
 HALF_W = (50.0, 100.0)       # m, half corridor widths (W = 100 m and 200 m)
@@ -48,22 +50,35 @@ class Recorder:
         return np.array(self.rows, np.float32)
 
 
-def gnss_reference(pattern, T_C, V_D, psi0):
-    """Velocity reference for the GNSS phase, sampled at DT: v (n,2), a (n,2), psi (n)."""
-    n1, n2 = int(round(T_CRUISE / DT)), int(round(T_C / DT))
+def gnss_reference(pattern, T_C, V_D, psi0, psi_d):
+    """Velocity reference for the GNSS phase, sampled at DT: v (n,2), a (n,2), psi (n).
+    GNSS is lost at a fixed boundary in space, so the vehicle must cross it already flying straight on the entry
+    heading psi_d at the entry speed V_D: cruise -> pattern -> run-in (turn and speed change, still with GNSS).
+    "straight" is the vehicle that never turns back: it flies on psi_d all the time."""
+    n1, n2, n3 = int(round(T_CRUISE / DT)), int(round(T_C / DT)), int(round(T_RUN / DT))
     t = np.arange(n2) * DT
     if pattern == "straight":
-        V, dpsi = np.full(n2, V_D), np.zeros(n2)
-    elif pattern == "circle":
-        V = np.full(n2, V_D)
-        dpsi = np.cumsum(V / np.maximum(40.0, V * V / A_TURN)) * DT
-    elif pattern == "sweep":
-        V = (V_HI + V_LO) / 2 - (V_HI - V_LO) / 2 * np.cos(2 * np.pi * t / SWEEP_PERIOD)
-        dpsi = np.cumsum(A_TURN / V) * DT
+        V = np.full(n1 + n2 + n3, V_D)
+        psi = np.full(n1 + n2 + n3, psi_d)
     else:
-        raise ValueError(pattern)
-    V = np.concatenate([np.full(n1, V_D), V])
-    psi = psi0 + np.concatenate([np.zeros(n1), dpsi])
+        if pattern == "circle":
+            Vp = np.full(n2, V_D)
+            dpsi = np.cumsum(Vp / np.maximum(40.0, Vp * Vp / A_TURN)) * DT
+        elif pattern == "sweep":
+            Vp = (V_HI + V_LO) / 2 - (V_HI - V_LO) / 2 * np.cos(2 * np.pi * t / SWEEP_PERIOD)
+            dpsi = np.cumsum(A_TURN / Vp) * DT
+        else:
+            raise ValueError(pattern)
+        Vr, pr = np.empty(n3), np.empty(n3)
+        v_now, p_now = Vp[-1], psi0 + dpsi[-1]
+        for k in range(n3):                                                # run-in: shortest turn, limited rates
+            v_now += np.clip(V_D - v_now, -A_RUN * DT, A_RUN * DT)
+            err = (psi_d - p_now + np.pi) % (2 * np.pi) - np.pi
+            rate = min(0.5, A_TURN / max(v_now, 1.0))
+            p_now += np.clip(err, -rate * DT, rate * DT)
+            Vr[k], pr[k] = v_now, p_now
+        V = np.concatenate([np.full(n1, V_D), Vp, Vr])
+        psi = np.concatenate([np.full(n1, psi0), psi0 + dpsi, pr])
     v = V[:, None] * np.stack([np.cos(psi), np.sin(psi)], 1)
     return v, np.gradient(v, DT, axis=0), psi
 
@@ -90,11 +105,11 @@ class Truth:
 
 
 def gnss_phase(pattern, T_C, V_D, truth, wind, scale, with_aug=False):
-    """Fly cruise + pattern with GNSS. Returns the state at hand-over and the observer samples."""
-    v_ref, a_ref, psi_ref = gnss_reference(pattern, T_C, V_D, truth.psi0)
-    off = T_ALIGN - (T_CRUISE + T_C)                                       # wind time of sim time 0
+    """Fly cruise + pattern + run-in with GNSS up to the boundary. Returns the state there and the observer samples."""
+    v_ref, a_ref, psi_ref = gnss_reference(pattern, T_C, V_D, truth.psi0, truth.psi_d)
+    off = T_ALIGN - (T_CRUISE + T_C + T_RUN)                               # wind time of sim time 0
     sensors = copy.deepcopy(truth.sensors)
-    q = quad.Quad([0, 0, -ALT], [*v_ref[0], 0.0], truth.psi0, truth.d2)
+    q = quad.Quad([0, 0, -ALT], [*v_ref[0], 0.0], psi_ref[0], truth.d2)
     c = quad.Controller(hold_xy=False)
     pg, vg = sensors.gnss(q.p, q.v)
     ekf = EKF(pg, vg, scale)
@@ -137,12 +152,12 @@ def gnss_phase(pattern, T_C, V_D, truth, wind, scale, with_aug=False):
                     S_v.append((vg + vg_prev) / 2); S_R.append(R_mid); S_a.append(a_win / n_win)
                     S_psi.append(np.arctan2(R_mid[1, 0], R_mid[0, 0]))
                     rec.close(R_mid, vg)
-                elif k == len(v_ref) - int(round(T_C / DT)) - 1:
+                elif k == int(round(T_CRUISE / DT)) - 1:
                     rec = Recorder(vg)                                     # the log starts with the pattern
                 vg_prev = vg; a_win[:] = 0; n_win = 0
     return {"q": q, "c": c, "ekf": ekf, "aug": aug, "sensors": sensors, "t_h": T_ALIGN,
             "obs_in": (np.array(S_v), np.array(S_R), np.array(S_a)), "psi": np.array(S_psi),
-            "sat_frac": n_sat / len(v_ref), "rec": rec, "bp_true": bp_sum / max(bp_n, 1), "T_pat": T_C}
+            "sat_frac": n_sat / len(v_ref), "rec": rec, "bp_true": bp_sum / max(bp_n, 1), "T_pat": T_C + T_RUN}
 
 
 def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND, stop=True):
@@ -294,6 +309,6 @@ def training_sample(seed):
     ekf.t = state["t_h"]
     blind_leg(state, ekf, wind, V_D, truth.psi_d, rec=rec, t_max=T_TRAIN_BLIND, stop=False)
     w_lab = np.array([wind.mean(T_ALIGN + c - 2, T_ALIGN + c + 2)[:2] for c in ai_mod.CUTS])
-    return {"log": rec.array(), "n_pat": int(round(T_C * ai_mod.FS)), "w_lab": w_lab.astype(np.float32),
+    return {"log": rec.array(), "n_pat": int(round((T_C + T_RUN) * ai_mod.FS)), "w_lab": w_lab.astype(np.float32),
             "kb": np.concatenate([truth.k, truth.sensors.ba, state["bp_true"]]).astype(np.float32),
             "mean": np.float32(case["mean"])}

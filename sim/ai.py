@@ -22,7 +22,7 @@ MEAN0 = np.array([0, 0, K_NOM[0], K_NOM[1], 0, 0, 0, 0])                        
 SCALE = np.array([5.0, 5.0, 0.15 * K_NOM[0], 0.15 * K_NOM[1], 0.1, 0.1, 0.15, 0.15])  # units of the outputs
 LS_LO, LS_HI = -4.0, 1.5                            # limits of log sigma (in SCALE units)
 CUTS = (0.0, 10.0, 20.0, 40.0, 60.0, 90.0, 120.0, 150.0)   # blind times [s] at which training labels are taken
-T_BLIND_REF, T_PAT_REF = 150.0, 120.0
+T_BLIND_REF, T_PAT_REF = 150.0, 150.0
 N_FEAT = 32 * 3 + 2
 
 
