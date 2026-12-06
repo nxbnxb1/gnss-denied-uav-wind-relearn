@@ -3,9 +3,9 @@ refs/*.pdf
 .DS_Store
 .venv/
 __pycache__/
-data/
+/data/
 data/raw/
-models/
+/models/
 report.md
-results/
-train/
+/results/
+/train/
