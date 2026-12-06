@@ -155,6 +155,37 @@ Lưới tốc độ: 2, 5, 8, 11, 14 m/s, tức từ 2 m/s tới gần tốc đ�
 - Trần tốc độ do gió quyết định: gió 2 m/s thì bay mù tối đa khoảng 11 m/s; gió 5 m/s thì khoảng 8 m/s; gió 8 m/s thì khoảng 5 m/s.
 - Đây là lý thuyết với cản bậc nhất. Cản thật có thêm phần bậc hai, có thể làm đổi mức lợi; phải kiểm bằng mô phỏng.
 
+## 4c. Hình quét tốc độ, có kiểm tra vật lí (2026-12-06)
+
+Hình bay không nên giữ một tốc độ. Hình mới "lượn quét tốc độ" (`sweep()` trong `scripts/observability.py`):
+
+- lượn vòng liên tục, mũi theo tiếp tuyến;
+- tốc độ đất dao động hình sin giữa 2 m/s và tốc độ đỉnh, chu kì 40 s;
+- gia tốc hướng tâm giữ 2 m/s², nên chậm thì vòng hẹp, nhanh thì vòng rộng;
+- tốc độ đỉnh được hạ dần cho tới khi cả quỹ đạo thoả: gia tốc ngang ≤ 3 m/s² (PX4 `MPC_ACC_HOR` mặc định, ghi theo trí nhớ, cần đối chiếu mã nguồn) và góc nghiêng ≤ 45° (lực đẩy ngang = m·a + lực cản bậc hai).
+
+| Gió nền | Dải tốc độ đất | Gia tốc ngang lớn nhất | Góc nghiêng lớn nhất | Tốc độ khí lớn nhất | Bề rộng vùng bay |
+|---|---|---|---|---|---|
+| 0 m/s | 2–14 m/s | 2,2 m/s² | 43° | 14,0 m/s | 195 m |
+| 2 m/s | 2–13 | 2,2 | 45° | 14,4 | 148 m |
+| 5 m/s | 2–10,5 | 2,1 | 44° | 14,3 | 110 m |
+| 8 m/s | 2–6,5 | 2,0 | 44° | 14,2 | 48 m |
+
+L* dự đoán [m], W = 100 m, 120 s bay hình, so với hình tròn một tốc độ (tốt nhất trong các tốc độ cố định ở cột đó):
+
+| Gió nền | Hình bay | Bay mù 2 m/s | 5 | 8 | 11 | 14 |
+|---|---|---|---|---|---|---|
+| 0 | quét 2–14 | 100 | 277 | 459 | 602 | 685 |
+| 0 | một tốc độ, tốt nhất | 115 | 286 | 459 | 629 | 801 |
+| 2 | quét 2–13 | 98 | 269 | 441 | 569 | – |
+| 2 | một tốc độ, tốt nhất | 110 | 271 | 441 | 604 | – |
+| 5 | quét 2–10,5 | 96 | 263 | 414 | – | – |
+| 5 | một tốc độ, tốt nhất | 106 | 262 | 426 | – | – |
+| 8 | quét 2–6,5 | 100 | 260 | – | – | – |
+| 8 | một tốc độ, tốt nhất | 106 | 260 | – | – | – |
+
+Nhận xét: một hình quét duy nhất đạt 85–100 % mức tốt nhất ở mọi tốc độ bay mù, không cần biết trước sẽ bay mù ở tốc độ nào. Hình một tốc độ chỉ tốt khi khớp tốc độ bay mù, lệch thì mất tới một nửa. Hạn chế: Fisher vẫn dùng cản bậc nhất; cần mô phỏng để xác nhận.
+
 ## 5. Mô-đun AI (đề xuất)
 
 **Vai trò.** Bình phương tối thiểu ở mục 3 coi gió nền là hằng và nhiễu là Gauss. Gió thật thì không vậy. Mô-đun AI sửa ba thứ mà công thức đóng không làm được:

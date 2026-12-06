@@ -57,3 +57,15 @@ if __name__ == "__main__":
                     L, share = lstar(P, w, v_d, half_w)
                     cells.append("–" if L is None else f"{L:.0f}")
                 print(f"| {wind:.0f} m/s | {v_pat:.0f} m/s | " + " | ".join(cells) + " |")
+            v_hi, _, v, psi = ob.sweep_feasible(T_PAT, w)
+            P = np.linalg.inv(ob.fisher(v, psi, w))
+            cells = ["–" if (L := lstar(P, w, v_d, half_w)[0]) is None else f"{L:.0f}" for v_d in SPEEDS]
+            print(f"| {wind:.0f} m/s | quét 2–{v_hi:g} m/s | " + " | ".join(cells) + " |")
+    print("\n### Kiểm tra vật lí của hình quét tốc độ (120 s)\n")
+    print("| Gió nền | Dải tốc độ đất | Gia tốc ngang lớn nhất [m/s²] | Góc nghiêng lớn nhất [độ] | Tốc độ khí lớn nhất [m/s] | Bề rộng vùng bay [m] |")
+    print("|---|---|---|---|---|---|")
+    for wind in (0.0, 2.0, 5.0, 8.0):
+        w = wind * np.array([np.cos(0.7), np.sin(0.7)])
+        v_hi, _, v, _ = ob.sweep_feasible(T_PAT, w)
+        a, tilt, um, ext = ob.physics(v, w)
+        print(f"| {wind:.0f} m/s | 2–{v_hi:g} | {a:.1f} | {tilt:.0f} | {um:.1f} | {ext:.0f} |")

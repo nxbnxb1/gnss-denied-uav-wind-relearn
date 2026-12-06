@@ -16,6 +16,11 @@ SIG_ACC = 0.02                           # m/s^2, nhiễu gia tốc kế sau l�
 PRIOR = np.array([10, 10, 0.3 * C_TRUE[0], 0.3 * C_TRUE[1], 0.8, 0.8])    # sigma tiên nghiệm: gió, c, b (b gồm cả lệch góc lắp, Wetz 2021)
 FS = 5.0                                 # Hz, tần số mẫu của pha C
 V_IN, W_HALF = 5.0, 50.0                 # tốc độ bay vào; nửa bề rộng hành lang (W = 100 m)
+G0 = 9.81
+D2X = 0.36                               # N s^2/m^2, cản bậc hai trục x (config/uav.toml), dùng để kiểm tra góc nghiêng
+TILT_MAX = np.deg2rad(45)                # PX4 MPC_TILTMAX_AIR mặc định
+A_HOR = 3.0                              # m/s^2, gia tốc ngang tối đa khi bay tự động (PX4 MPC_ACC_HOR mặc định)
+A_TURN = 2.0                             # m/s^2, gia tốc hướng tâm dùng khi lượn
 
 
 def rot(psi):
@@ -51,9 +56,44 @@ def pattern(name, T, V=5.0, R=40.0, yaw_rate=np.deg2rad(30)):
         psi = np.array([0, np.pi, np.pi / 2, -np.pi / 2])[k % 4]
         sp = np.array([2.0, 5.0, 8.0])[(k // 4) % 3]
         v = sp[:, None] * np.stack([np.cos(psi), np.sin(psi)], 1)
+    elif name == "lượn quét tốc độ":
+        return sweep(T, 2.0, V)
     else:
         raise ValueError(name)
     return t, v, psi
+
+
+def sweep(T, v_lo, v_hi, period=40.0):
+    """Lượn vòng, mũi theo tiếp tuyến, tốc độ dao động hình sin giữa v_lo và v_hi.
+    Tốc độ quay hướng = A_TURN / V nên gia tốc hướng tâm luôn bằng A_TURN: chậm thì vòng hẹp, nhanh thì vòng rộng."""
+    t = np.arange(0, T, 1 / FS)
+    V = (v_hi + v_lo) / 2 - (v_hi - v_lo) / 2 * np.cos(2 * np.pi * t / period)
+    psi = np.cumsum(A_TURN / V) / FS
+    return t, V[:, None] * np.stack([np.cos(psi), np.sin(psi)], 1), psi
+
+
+def physics(v, w):
+    """Kiểm tra vật lí của một quỹ đạo: gia tốc ngang lớn nhất, góc nghiêng lớn nhất [độ], tốc độ khí lớn nhất,
+    bề rộng vùng bay [m]. Góc nghiêng: lực đẩy ngang = m*a + lực cản bậc hai, lực đẩy đứng = m*g."""
+    a = np.gradient(v, 1 / FS, axis=0)
+    u = v - w
+    un = np.linalg.norm(u, axis=1)
+    need = a + (D2X / M) * un[:, None] * u
+    tilt = np.degrees(np.arctan(np.linalg.norm(need, axis=1) / G0))
+    pos = np.cumsum(v, 0) / FS
+    return np.linalg.norm(a, axis=1)[2:-2].max(), tilt[2:-2].max(), un.max(), np.ptp(pos, 0).max()
+
+
+def sweep_feasible(T, w, v_lo=2.0, v_top=14.0):
+    """Hạ tốc độ đỉnh cho tới khi cả quỹ đạo nằm trong giới hạn nghiêng và gia tốc."""
+    v_hi = v_top
+    while v_hi > v_lo + 1:
+        t, v, psi = sweep(T, v_lo, v_hi)
+        a, tilt, _, _ = physics(v, w)
+        if a <= A_HOR and tilt <= np.degrees(TILT_MAX):
+            return v_hi, t, v, psi
+        v_hi -= 0.5
+    raise ValueError("gió quá mạnh")
 
 
 def fisher(v, psi, w):
