@@ -25,6 +25,7 @@ Nghiên cứu mô phỏng cho quadrotor. Đây là một **phần mở rộng** 
 | [docs/DESIGN.md](docs/DESIGN.md) | Thiết kế nghiên cứu: quy trình, lưới, baseline, mô-đun AI, thước đo |
 | [docs/LITERATURE.md](docs/LITERATURE.md) | Các bài đã đọc toàn văn và điều rút ra |
 | [docs/CONFIG_CHECK.md](docs/CONFIG_CHECK.md) | Kết quả kiểm tra cấu hình UAV và các điểm còn mở |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Kiến trúc bộ quan sát và mô-đun AI: vào, ra, công thức từng khối |
 | [docs/SIM.md](docs/SIM.md) | Mô phỏng bay: động lực học, bộ điều khiển, kết quả bay thử |
 | [sim/quad.py](sim/quad.py) | Mô phỏng quadrotor 6 bậc tự do và bộ điều khiển PID nhiều tầng |
 | [config/uav.toml](config/uav.toml) | Cấu hình UAV và cảm biến, mỗi giá trị kèm nguồn |

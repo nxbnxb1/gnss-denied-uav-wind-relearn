@@ -1,0 +1,155 @@
+# Kiến trúc: bộ quan sát + mô-đun AI (bản thiết kế, 2026-12-06)
+
+Trạng thái: THIẾT KẾ, chưa lập trình, chưa có kết quả. Thay cho đề xuất ở OBSERVER.md mục 5 (mạng nhỏ hơn, đầu ra đơn giản hơn).
+
+## 0. Toàn cảnh
+
+```
+Bay thường ──mất GNSS──> Quay ra vùng có GNSS ──> Bay hình (30–300 s) ──> Bay mù vào vùng mất GNSS
+ chỉ bộ lọc nền            chỉ bộ lọc nền            + Khối 1 (mỗi mẫu)       + Khối 4 (bộ lọc nền mở rộng)
+                                                     cuối hình: Khối 2, 3
+```
+
+Bốn khối của phần mở rộng. Tắt cả bốn thì hệ thống đúng bằng bộ lọc nền.
+
+| Khối | Tên | Chạy khi nào | Việc |
+|---|---|---|---|
+| 1 | Bộ quan sát | suốt lúc bay hình, 5 Hz | ước lượng gió, hệ số cản, độ lệch phép đo |
+| 2 | Mô-đun AI | một lần, cuối lúc bay hình | sửa nhẹ ước lượng, cho độ tin cậy đúng, cho tốc độ đổi của gió |
+| 3 | Bàn giao | một lần, lúc bắt đầu bay mù | nạp kết quả vào bộ lọc nền |
+| 4 | Bay mù | suốt lúc bay mù | bộ lọc nền chạy không GNSS, dùng lực cản để giữ vận tốc |
+
+Kí hiệu: $v$ vận tốc so với đất; $w$ gió; $u = R^\top (v - w)$ vận tốc so với không khí trong hệ thân; $a$ lực riêng gia tốc kế đo (trục thân x, y).
+
+## 1. Khối 1: bộ quan sát
+
+**Mô hình đo** (mỗi trục thân $i \in \{x, y\}$):
+
+$$a_i = -k_i\,\lVert u\rVert\,u_i + b_i + \varepsilon_i \tag{A1}$$
+
+**Ẩn cần tìm** (6 số): $\theta = [\,w_N,\ w_E,\ k_x,\ k_y,\ b_x,\ b_y\,]$.
+$k$ là hệ số cản chia khối lượng. $b$ gộp độ lệch gia tốc kế và sai lệch góc lắp (nghiêng lệch $\delta$ cho $b \approx g\,\delta$).
+
+**Vào** (mỗi 0,2 s, khi có mẫu GNSS):
+
+| Tín hiệu | Kích thước | Lấy từ |
+|---|---|---|
+| vận tốc đất $v$ | 2 | GNSS |
+| tư thế $R$ (thân -> đất) | 3×3 | bộ lọc nền |
+| lực riêng $a_x, a_y$, trung bình trong 0,2 s | 2 | gia tốc kế |
+
+**Thuật toán** (lưu cả cửa sổ: tối đa 1500 mẫu × 7 số, rất nhỏ):
+
+1. Điểm đầu: bình phương tối thiểu dạng đóng với cản bậc nhất (OBSERVER.md mục 3).
+2. Gauss–Newton 5 vòng trên (A1), có tiên nghiệm:
+   $\hat\theta = \arg\min \sum_k \lVert a_k - h_k(\theta)\rVert^2/\sigma_a^2 + (\theta - \theta_0)^\top P_0^{-1} (\theta - \theta_0)$.
+   Tiên nghiệm $\theta_0$: gió lấy từ bộ lọc nền; $k$ lấy giá trị danh định, $\sigma$ = 30 %; $b = 0$, $\sigma$ = 0,8 m/s².
+3. Hiệp phương sai $P_{LS} = \hat\sigma_a^2\,(J^\top J + P_0^{-1})^{-1}$, $\hat\sigma_a^2$ từ phần dư.
+
+**Ra:**
+
+| Tín hiệu | Kích thước |
+|---|---|
+| $\hat\theta_{LS}$ | 6 |
+| $P_{LS}$ | 6×6 |
+| chuỗi phần dư $r_k = a_k - h_k(\hat\theta_{LS})$ | n×2 |
+| chuỗi $\hat u_k$ (tốc độ khí ước lượng, hệ thân) | n×2 |
+
+**Điểm yếu đã biết** (lí do cần Khối 2): bước 2–3 coi gió là hằng và nhiễu là độc lập giữa các mẫu. Gió thật có giật kéo dài nhiều giây và đổi dần, nên $P_{LS}$ quá tự tin và $\hat w$ là gió trung bình của lúc bay hình chứ chưa chắc là gió lúc bay mù.
+
+## 2. Khối 2: mô-đun AI
+
+**Việc của nó.** Đọc phần dư mà Khối 1 không giải thích được, rồi trả lời ba câu:
+1. Nghiệm của Khối 1 nên dịch đi bao nhiêu? (ví dụ gió đang đổi dần trong lúc bay hình)
+2. Nghiệm đó thật ra kém chắc chắn hơn bao nhiêu lần?
+3. Gió hôm nay đổi nhanh cỡ nào trong phút tới?
+
+Nó KHÔNG ước lượng vị trí, không thay bộ lọc, không chạy lúc bay thường, không chạy lúc bay mù.
+
+**Vào:**
+
+| Phần | Nội dung | Kích thước |
+|---|---|---|
+| Chuỗi (5 Hz) | $r_x, r_y, \hat u_x, \hat u_y, \sin\psi, \cos\psi$ | n×6, n = 150…1500 |
+| Vectơ tổng | $\hat\theta_{LS}$ (6), căn đường chéo $P_{LS}$ (6), thời lượng bay hình (1), độ lớn phần dư RMS (1) | 14 |
+
+Chuẩn hoá bằng hằng số cố định (không theo từng chuyến).
+
+**Kiến trúc:**
+
+| Tầng | Vào -> ra | Số tham số |
+|---|---|---|
+| Tích chập 1 chiều, cửa sổ 7, bước 2, ReLU | 6 -> 16 kênh | 688 |
+| Tích chập 1 chiều, cửa sổ 5, bước 2, ReLU | 16 -> 24 | 1 944 |
+| Tích chập 1 chiều, cửa sổ 5, bước 2, ReLU | 24 -> 32 | 3 872 |
+| Gộp theo thời gian: trung bình và lớn nhất | 32 -> 64 | 0 |
+| Ghép vectơ tổng, tầng đầy đủ, ReLU | 78 -> 32 | 2 528 |
+| Tầng ra | 32 -> 13 | 429 |
+| **Tổng** | | **9 461** |
+
+Gộp theo thời gian cho phép chuỗi dài ngắn tuỳ ý. Tầm nhìn của tầng tích chập cuối khoảng 7 s, đủ thấy một cơn gió giật.
+
+**Ra** (13 số) và ràng buộc an toàn:
+
+| Đầu ra | Kích thước | Công thức | Giới hạn |
+|---|---|---|---|
+| độ dịch $\Delta$ | 6 | $\hat\theta = \hat\theta_{LS} + 2\,\sigma_{LS} \odot \tanh(\Delta)$ | không dịch quá 2 lần độ bất định của chính Khối 1 |
+| hệ số nới $s$ | 6 | $\Sigma = D\,P_{LS}\,D,\ D = \mathrm{diag}(e^{s})$, $s \in [\ln 0{,}5,\ \ln 8]$ | giữ nguyên tương quan của Khối 1 |
+| tốc độ đổi của gió $q_w$ | 1 | $q_w = 0{,}01 + \mathrm{softplus}(\cdot)$, chặn trên 0,5 m/s/√s | |
+
+Khi mạng trả về 0 ở mọi đầu ra thì $\hat\theta = \hat\theta_{LS}$, $\Sigma = P_{LS}$: đúng bằng không có AI.
+
+**Chốt an toàn.** Nếu đầu vào ra ngoài khoảng đã thấy khi huấn luyện (phần dư RMS, dải tốc độ khí, thời lượng), bỏ qua AI và dùng Khối 1 với hệ số nới cố định.
+
+**Huấn luyện** (ngoại tuyến, chỉ gió Dryden trong mô phỏng `sim/quad.py`):
+- Ngẫu nhiên hoá: gió nền 0–10 m/s, cường độ và thang dài của rối, hệ số cản ±30 %, độ lệch cảm biến, thời lượng 30–300 s, hình bay.
+- Nhãn: $k, b$ thật; gió thật (trung bình 10 s) tại các thời điểm $\tau \in \{0, 15, 30, 60, 120\}$ s sau khi hết bay hình.
+- Hàm mất mát (hợp lý cực đại Gauss), $e_\tau = w(\tau) - \hat w$:
+
+$$\mathcal L = \sum_\tau \Big[ e_\tau^\top S_\tau^{-1} e_\tau + \log\det S_\tau \Big] + e_{kb}^\top \Sigma_{kb}^{-1} e_{kb} + \log\det\Sigma_{kb}, \qquad S_\tau = \Sigma_{w} + q_w^2\,\tau\,I \tag{A2}$$
+
+  $\Sigma_w$ là độ bất định của gió ngay lúc bàn giao, $q_w$ là tốc độ nó lớn lên. Mạng bị phạt cả khi quá tự tin lẫn khi quá dè dặt.
+- Gió đo thật (MoTUS, PIANO, Hartheim) chỉ dùng để kiểm tra.
+
+**Chi phí khi bay:** một lần suy luận, dưới 10 nghìn phép nhân-cộng mỗi mẫu, vài mili giây trên vi điều khiển; bộ nhớ khoảng 40 kB.
+
+## 3. Khối 3: bàn giao cho bộ lọc nền
+
+Lúc bắt đầu bay mù, làm đúng một lần:
+
+| Việc | Chi tiết |
+|---|---|
+| Thêm 4 trạng thái hằng vào bộ lọc | $k_x, k_y, b_x, b_y$, nhiễu quá trình bằng 0 |
+| Đặt giá trị | $[w, k, b] \leftarrow \hat\theta$ |
+| Đặt hiệp phương sai của khối 6 trạng thái này | $\leftarrow \Sigma$ (đủ 6×6, vì sai số của gió và của hệ số cản bù nhau) |
+| Đặt nhiễu quá trình của gió | $\leftarrow q_w$ (bộ lọc nền dùng số cố định 0,05) |
+| Phép đo lực cản của bộ lọc | đổi sang (A1), dùng $k, b$ là trạng thái |
+
+**Vào:** $\hat\theta$ (6), $\Sigma$ (6×6), $q_w$ (1). **Ra:** bộ lọc nền đã nạp, 4 trạng thái thêm.
+
+## 4. Khối 4: bay mù
+
+Bộ lọc nền chạy như thường nhưng không có GNSS:
+- dự đoán bằng gia tốc kế và con quay;
+- khí áp kế giữ độ cao, la bàn giữ hướng;
+- **phép đo lực cản (A1)** sửa vận tốc: từ $a$ suy ra $u$, cộng gió $\hat w$ ra vận tốc đất;
+- gió không còn đo được, nên $\hat w$ đứng yên và độ bất định của nó lớn dần theo $q_w$.
+
+**Ra:** vị trí ước lượng $\hat p(t)$ và độ bất định $\sigma_p(t)$. Từ $\sigma_p$ máy bay tự biết khi nào sai số có thể vượt nửa hành lang.
+
+## 5. Các phép so sánh để tách đóng góp
+
+| Kí hiệu | Cấu hình | Trả lời câu hỏi |
+|---|---|---|
+| S0 | bộ lọc nền, không quay ra | mốc thấp nhất |
+| S1 | quay ra, bay hình, chỉ bộ lọc nền (gió 2 trạng thái, hệ số cản cố định) | bay hình có lợi không |
+| S2 | S1 + Khối 1, 3, 4 (không AI, $q_w$ = 0,05) | bộ quan sát thêm được gì |
+| S3 | S2 + nới $P_{LS}$ theo tương quan phần dư (công thức, không AI) | đối thủ cổ điển của AI |
+| S4 | S2 + Khối 2 | AI thêm được gì so với S3 |
+| S5 | biết đúng $\theta$ và gió tương lai | trần trên |
+
+## 6. Rủi ro đã biết
+
+- Dự án trước cho thấy riêng việc học tốc độ đổi của gió chỉ thêm khoảng 5 %. Nếu S4 không hơn S3 rõ rệt thì kết luận trung thực là AI không cần, và đóng góp chính là S1–S2.
+- Dryden là gió dừng quanh một giá trị trung bình; gió thật có đổi dần cả giờ. Khoảng cách này là thứ phép thử trên gió thật đo.
+- (A1) dùng cản bậc hai theo bài về SK8; ở tốc độ thấp cản của quadrotor gần bậc nhất (van Baasbank). Có thể phải thêm số hạng bậc nhất cố định.

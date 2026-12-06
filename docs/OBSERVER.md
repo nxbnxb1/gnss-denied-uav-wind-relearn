@@ -190,6 +190,8 @@ Bảng trên hạ tốc độ đỉnh theo gió đã biết. Thực tế không 
 
 ## 5. Mô-đun AI (đề xuất)
 
+> Bản mới hơn, có đủ vào/ra từng khối: [ARCHITECTURE.md](ARCHITECTURE.md). Phần dưới giữ lại làm lịch sử.
+
 **Vai trò.** Bình phương tối thiểu ở mục 3 coi gió nền là hằng và nhiễu là Gauss. Gió thật thì không vậy. Mô-đun AI sửa ba thứ mà công thức đóng không làm được:
 1. hiệu chỉnh ước lượng $\hat\theta_{LS}$ khi gió có xu thế trong cửa sổ;
 2. cho hiệp phương sai trung thực (tính cả tương quan và mức rối);
