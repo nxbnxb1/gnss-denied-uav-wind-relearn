@@ -1,15 +1,13 @@
 % Old filter vs new ("real-time") filter, side by side. Build: tectonic filters_old_new.tex
-\documentclass[10pt,a4paper,landscape]{article}
-\usepackage[margin=1.4cm]{geometry}
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2cm]{geometry}
 \usepackage{fontspec}
 \setmainfont{Times New Roman}
 \usepackage{amsmath,amssymb,bm}
 \usepackage{xcolor,array,booktabs}
-\usepackage[most]{tcolorbox}
-\definecolor{cold}{HTML}{1F6FB2}
 \definecolor{cnew}{HTML}{C62828}
-\definecolor{cnote}{HTML}{5F6B7A}
-\setlength{\parskip}{3pt}\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}\setlength{\parindent}{0pt}
+\renewcommand{\abstractname}{Tóm tắt}
 \newcommand{\R}{\mathbf{R}}\newcommand{\vv}{\mathbf{v}}\newcommand{\pp}{\mathbf{p}}\newcommand{\ww}{\mathbf{w}}
 \newcommand{\bb}{\mathbf{b}}\newcommand{\uu}{\mathbf{u}}\newcommand{\aaa}{\mathbf{a}}\newcommand{\om}{\boldsymbol{\omega}}
 \newcommand{\dth}{\delta\boldsymbol{\theta}}\newcommand{\kk}{\mathbf{k}}
@@ -17,196 +15,250 @@
 \newcommand{\I}{\mathbf{I}}
 \newcommand{\moi}[1]{\textcolor{cnew}{#1}}
 \newcommand{\sk}[1]{[#1]_{\times}}
-\newtcolorbox{cu}[1]{colback=cold!4,colframe=cold!65,boxrule=0.5pt,left=4pt,right=4pt,top=2pt,bottom=2pt,
-  title={Bộ lọc cũ (S0, S1)},fonttitle=\bfseries\small,equal height group=#1}
-\newtcolorbox{mmoi}[1]{colback=cnew!3,colframe=cnew!65,boxrule=0.5pt,left=4pt,right=4pt,top=2pt,bottom=2pt,
-  title={Bộ lọc mới (S0r, S1r)},fonttitle=\bfseries\small,equal height group=#1}
-% \hai{group}{old}{new}
-\newcommand{\hai}[3]{\par\noindent
-  \begin{minipage}[t]{0.495\linewidth}\begin{cu}{#1}#2\end{cu}\end{minipage}\hfill
-  \begin{minipage}[t]{0.495\linewidth}\begin{mmoi}{#1}#3\end{mmoi}\end{minipage}\par}
-\newcommand{\giai}[1]{{\small\textcolor{cnote}{\textbf{Giải thích.} #1}}\par\medskip}
-\title{\vspace{-1.2cm}\textbf{Bộ lọc dẫn đường: bản cũ và bản mới đặt cạnh nhau}\vspace{-0.3cm}}
-\author{}
-\date{\small Bản ngày 7/12/2026 --- theo mã nguồn \texttt{sim/nav.py}, \texttt{sim/flight.py}, tham số \texttt{config/uav\_solo.toml} (3DR Solo 1{,}5 kg)\vspace{-0.4cm}}
+% \hai{old}{new}: two columns with a rule between them
+\newcommand{\motcot}[2]{\begin{minipage}[t]{0.475\linewidth}\small
+  \centerline{\normalsize\textbf{#1}}\vspace{2pt}\hrule\vspace{4pt}#2\end{minipage}}
+\newcommand{\hai}[2]{\par\smallskip\noindent\motcot{Bộ lọc cũ (S0, S1)}{#1}\hfill\motcot{Bộ lọc mới (S0r, S1r)}{#2}\par\medskip}
+\title{\textbf{Bộ lọc dẫn đường: bản cũ và bản mới đặt cạnh nhau}}
+\author{Nguyễn Xuân Bách}
+\date{Bản ngày 7/12/2026}
 \begin{document}
 \maketitle
-\thispagestyle{empty}
+\begin{abstract}
+Tài liệu này viết đầy đủ các phương trình của hai bộ lọc dẫn đường dùng trong mô phỏng máy bay 3DR Solo 1{,}5 kg, theo đúng mã nguồn
+(\texttt{sim/nav.py}, \texttt{sim/flight.py}, tham số trong \texttt{config/uav\_solo.toml}). Cột trái là bộ lọc cũ, cột phải là bộ lọc mới.
+\moi{Chữ đỏ là chỗ bộ lọc mới khác bộ lọc cũ}; chữ đen ở cột phải là phần giữ nguyên. Hai bộ lọc có cùng trạng thái, cùng phương trình dự đoán
+và cùng các phép đo; chúng chỉ khác nhau ở ba con số nhiễu quá trình (mục~\ref{sec:Q}). Bộ lọc cũ dùng mức mặc định của ArduPilot EKF3;
+bộ lọc mới là lựa chọn thiết kế của nghiên cứu này.
+\end{abstract}
 
-\textbf{Cách đọc.} Cột trái là bộ lọc cũ, cột phải là bộ lọc mới. \moi{Chữ đỏ là chỗ bộ lọc mới khác bộ lọc cũ}; chữ đen ở cột phải
-là phần giữ nguyên. Hai bộ lọc có cùng trạng thái, cùng phương trình dự đoán, cùng các phép đo. Chúng chỉ khác nhau ở \textbf{ba con số nhiễu quá trình}
-(mục 4). Bộ lọc cũ dùng mức mặc định của ArduPilot EKF3; bộ lọc mới là lựa chọn thiết kế của nghiên cứu này.
-
-\section*{1. Trạng thái}
-\hai{g1}{
+\section{Trạng thái}
+\hai{
 Tư thế $\R$ (thân $\to$ đất, NED) và véc-tơ 20 phần tử
-\[ \mathbf{x}=\big[\ \dth\ (3),\ \vv\ (3),\ \pp\ (3),\ \bb_g\ (3),\ \bb_a\ (3),\ \ww\ (2),\ b_m\ (1),\ \kk\ (2)\ \big] \]
+\begin{align*} \mathbf{x}=\big[\ &\dth\,(3),\ \vv\,(3),\ \pp\,(3),\ \bb_g\,(3),\\ &\bb_a\,(3),\ \ww\,(2),\ b_m\,(1),\ \kk\,(2)\ \big] \end{align*}
 }{
 Tư thế $\R$ (thân $\to$ đất, NED) và véc-tơ 20 phần tử
-\[ \mathbf{x}=\big[\ \dth\ (3),\ \vv\ (3),\ \pp\ (3),\ \bb_g\ (3),\ \bb_a\ (3),\ \ww\ (2),\ b_m\ (1),\ \kk\ (2)\ \big] \]
+\begin{align*} \mathbf{x}=\big[\ &\dth\,(3),\ \vv\,(3),\ \pp\,(3),\ \bb_g\,(3),\\ &\bb_a\,(3),\ \ww\,(2),\ b_m\,(1),\ \kk\,(2)\ \big] \end{align*}
 }
-\giai{$\dth$: sai số tư thế (góc nhỏ). $\vv$, $\pp$: vận tốc và vị trí so với mặt đất. $\bb_g$, $\bb_a$: độ lệch con quay và gia tốc kế.
-$\ww$: gió ngang (bắc, đông). $b_m$: độ lệch hướng của la bàn. $\kk$: hệ số tỉ lệ lực cản theo trục thân $x$, $y$; cố định bằng 1, phương sai 0 (không ước lượng).}
+\textbf{Giải thích.} $\dth$: sai số tư thế (góc nhỏ). $\vv$, $\pp$: vận tốc và vị trí so với mặt đất. $\bb_g$, $\bb_a$: độ lệch con quay và gia tốc kế.
+$\ww$: gió ngang (bắc, đông). $b_m$: độ lệch hướng của la bàn. $\kk$: hệ số tỉ lệ lực cản theo trục thân $x$, $y$; cố định bằng 1, phương sai 0 (không ước lượng).
 
-\section*{2. Dự đoán trạng thái (50 Hz, $\Delta t = 0{,}02$ s)}
-\hai{g2}{
-\[ \aaa=\aaa_m-\bb_a,\qquad \om=\om_m-\bb_g \]
-\[ \pp\leftarrow\pp+\vv\,\Delta t,\qquad \vv\leftarrow\vv+(\R\,\aaa+\mathbf{g})\,\Delta t,\qquad \R\leftarrow\R\,\exp\!\big(\sk{\om\,\Delta t}\big) \]
-\[ \bb_g,\ \bb_a,\ \ww,\ b_m,\ \kk:\ \text{giữ nguyên} \]
+\section{Dự đoán trạng thái (50 Hz, $\Delta t=0{,}02$ s)}
+\hai{
+\begin{align*}
+\aaa&=\aaa_m-\bb_a, & \om&=\om_m-\bb_g\\
+\pp&\leftarrow\pp+\vv\,\Delta t\\
+\vv&\leftarrow\vv+(\R\,\aaa+\mathbf{g})\,\Delta t\\
+\R&\leftarrow\R\,\exp\!\big(\sk{\om\,\Delta t}\big)
+\end{align*}
+$\bb_g,\ \bb_a,\ \ww,\ b_m,\ \kk$: giữ nguyên.
 }{
-\[ \aaa=\aaa_m-\bb_a,\qquad \om=\om_m-\bb_g \]
-\[ \pp\leftarrow\pp+\vv\,\Delta t,\qquad \vv\leftarrow\vv+(\R\,\aaa+\mathbf{g})\,\Delta t,\qquad \R\leftarrow\R\,\exp\!\big(\sk{\om\,\Delta t}\big) \]
-\[ \bb_g,\ \bb_a,\ \ww,\ b_m,\ \kk:\ \text{giữ nguyên} \]
+\begin{align*}
+\aaa&=\aaa_m-\bb_a, & \om&=\om_m-\bb_g\\
+\pp&\leftarrow\pp+\vv\,\Delta t\\
+\vv&\leftarrow\vv+(\R\,\aaa+\mathbf{g})\,\Delta t\\
+\R&\leftarrow\R\,\exp\!\big(\sk{\om\,\Delta t}\big)
+\end{align*}
+$\bb_g,\ \bb_a,\ \ww,\ b_m,\ \kk$: giữ nguyên.
 }
-\giai{$\aaa_m$, $\om_m$: số đo gia tốc kế và con quay. $\mathbf{g}=[0,0,9{,}81]$ m/s$^2$. Đây là phép cộng dồn quán tính: lấy gia tốc ra vận tốc, lấy vận tốc ra vị trí.
-Gió và các độ lệch được coi là không đổi trong bước dự đoán; chúng chỉ đổi khi có phép đo sửa lại (mục 5--9).}
+\textbf{Giải thích.} $\aaa_m$, $\om_m$: số đo gia tốc kế và con quay. $\mathbf{g}=[0,0,9{,}81]$ m/s$^2$. Đây là phép cộng dồn quán tính: lấy gia tốc ra vận tốc, lấy vận tốc ra vị trí.
+Gió và các độ lệch được coi là không đổi trong bước dự đoán; chúng chỉ đổi khi có phép đo sửa lại (mục \ref{sec:upd}--\ref{sec:drag}).
 
-\section*{3. Dự đoán hiệp phương sai}
-\hai{g3}{
-\[ \PP\leftarrow\FF\,\PP\,\FF^{\!\top}+\QQ\,\Delta t \]
-\[ \FF_{\theta\theta}=\I-\sk{\om}\Delta t,\quad \FF_{\theta b_g}=-\I\,\Delta t \]
-\[ \FF_{v\theta}=-\R\,\sk{\aaa}\Delta t,\quad \FF_{v b_a}=-\R\,\Delta t,\quad \FF_{pv}=\I\,\Delta t \]
-(các khối còn lại của $\FF$ là ma trận đơn vị)
+\section{Dự đoán hiệp phương sai}
+\hai{
+\begin{align*}
+\PP&\leftarrow\FF\,\PP\,\FF^{\!\top}+\QQ\,\Delta t\\
+\FF_{\theta\theta}&=\I-\sk{\om}\Delta t, & \FF_{\theta b_g}&=-\I\,\Delta t\\
+\FF_{v\theta}&=-\R\,\sk{\aaa}\Delta t, & \FF_{v b_a}&=-\R\,\Delta t\\
+\FF_{pv}&=\I\,\Delta t
+\end{align*}
+Các khối còn lại của $\FF$ là ma trận đơn vị.
 }{
-\[ \PP\leftarrow\FF\,\PP\,\FF^{\!\top}+\moi{\QQ_{\text{mới}}}\,\Delta t \]
-\[ \FF_{\theta\theta}=\I-\sk{\om}\Delta t,\quad \FF_{\theta b_g}=-\I\,\Delta t \]
-\[ \FF_{v\theta}=-\R\,\sk{\aaa}\Delta t,\quad \FF_{v b_a}=-\R\,\Delta t,\quad \FF_{pv}=\I\,\Delta t \]
-(các khối còn lại của $\FF$ là ma trận đơn vị)
+\begin{align*}
+\PP&\leftarrow\FF\,\PP\,\FF^{\!\top}+\moi{\QQ_{\text{mới}}}\,\Delta t\\
+\FF_{\theta\theta}&=\I-\sk{\om}\Delta t, & \FF_{\theta b_g}&=-\I\,\Delta t\\
+\FF_{v\theta}&=-\R\,\sk{\aaa}\Delta t, & \FF_{v b_a}&=-\R\,\Delta t\\
+\FF_{pv}&=\I\,\Delta t
+\end{align*}
+Các khối còn lại của $\FF$ là ma trận đơn vị.
 }
-\giai{$\PP$ là bảng ``mình đang không chắc bao nhiêu'' về từng trạng thái. $\FF$ cho biết sai số của trạng thái này lan sang trạng thái kia thế nào
-(ví dụ sai số nghiêng làm sai vận tốc qua $\FF_{v\theta}$). $\QQ$ là phần không chắc cộng thêm mỗi giây. $\FF$ giống nhau ở hai bộ lọc; chỉ $\QQ$ khác.}
+\textbf{Giải thích.} $\PP$ là bảng ``mình đang không chắc bao nhiêu'' về từng trạng thái. $\FF$ cho biết sai số của trạng thái này lan sang trạng thái kia thế nào
+(ví dụ sai số nghiêng làm sai vận tốc qua $\FF_{v\theta}$). $\QQ$ là phần không chắc cộng thêm mỗi giây. $\FF$ giống nhau ở hai bộ lọc; chỉ $\QQ$ khác.
 
-\section*{4. Nhiễu quá trình $\QQ$ (đường chéo; đơn vị là độ lệch chuẩn tăng thêm sau 1 giây) --- chỗ khác nhau duy nhất}
-\hai{g4}{
+\section{Nhiễu quá trình $\QQ$: chỗ khác nhau duy nhất}\label{sec:Q}
+$\QQ$ là ma trận đường chéo. Các số dưới đây là độ lệch chuẩn tăng thêm sau 1 giây; phần tử của $\QQ$ là bình phương của chúng.
+\hai{
 Mặc định ArduPilot EKF3, đổi sang ``mỗi giây'' bằng $\sqrt{T_{\!E}}$, $T_{\!E}=0{,}012$ s:
 \begin{align*}
-\sigma_\theta &= \texttt{GYRO\_P\_NSE}\,\sqrt{T_{\!E}} = 0{,}015\sqrt{0{,}012} = 1{,}64\times10^{-3}\ \text{rad}/\!\sqrt{\text{s}}\\
-\sigma_v &= \texttt{ACC\_P\_NSE}\,\sqrt{T_{\!E}} = 0{,}35\sqrt{0{,}012} = 0{,}038\ \text{m/s}/\!\sqrt{\text{s}}\\
-\sigma_w &= \texttt{WIND\_P\_NSE}\,\sqrt{T_{\!E}} = 0{,}2\sqrt{0{,}012} = 0{,}022\ \text{m/s}/\!\sqrt{\text{s}}\\
+\sigma_\theta &= 0{,}015\sqrt{T_{\!E}} = 1{,}64\times10^{-3}\ \text{rad}/\!\sqrt{\text{s}}\\
+\sigma_v &= 0{,}35\sqrt{T_{\!E}} = 0{,}038\ \text{m/s}/\!\sqrt{\text{s}}\\
+\sigma_w &= 0{,}2\sqrt{T_{\!E}} = 0{,}022\ \text{m/s}/\!\sqrt{\text{s}}\\
 \sigma_{b_g} &= 10^{-3}\sqrt{T_{\!E}} = 1{,}1\times10^{-4}\ \text{rad/s}/\!\sqrt{\text{s}}\\
-\sigma_{b_a} &= 2\times10^{-2}\sqrt{T_{\!E}} = 2{,}2\times10^{-3}\ \text{m/s}^2/\!\sqrt{\text{s}}\\
-\sigma_{b_m} &= 10^{-5}\ \text{rad}/\!\sqrt{\text{s}},\qquad \sigma_p=0,\qquad \sigma_k=0
+\sigma_{b_a} &= 0{,}02\sqrt{T_{\!E}} = 2{,}2\times10^{-3}\ \text{m/s}^2/\!\sqrt{\text{s}}\\
+\sigma_{b_m} &= 10^{-5}\ \text{rad}/\!\sqrt{\text{s}},\quad \sigma_p=0,\quad \sigma_k=0
 \end{align*}
+Các hệ số 0{,}015; 0{,}35; 0{,}2; $10^{-3}$; 0{,}02 lần lượt là \texttt{GYRO\_P\_NSE}, \texttt{ACC\_P\_NSE}, \texttt{WIND\_P\_NSE}, \texttt{GBIAS\_P\_NSE}, \texttt{ABIAS\_P\_NSE}.
+
 $\sigma_w$ là hằng số, giống nhau cho mọi chuyến bay.
 }{
 Hai mức đầu lấy theo nhiễu của chính cảm biến trên Solo, nhân hệ số an toàn $\moi{c=2}$:
 \begin{align*}
-\moi{\sigma_\theta} &\moi{{}= c\,n_g = 2\times0{,}01^\circ\!/\text{s}/\!\sqrt{\text{Hz}} = 3{,}5\times10^{-4}\ \text{rad}/\!\sqrt{\text{s}}}\\
-\moi{\sigma_v} &\moi{{}= c\,\sigma_a\sqrt{\Delta t} = 2\times0{,}10\sqrt{0{,}02} = 0{,}028\ \text{m/s}/\!\sqrt{\text{s}}}\\
-\moi{\sigma_w} &\moi{{}= \operatorname{clip}\!\left(\sqrt{\frac{\big\langle\,(\hat w_i(t+\tau)-\hat w_i(t))^2\,\big\rangle}{\tau}}\,;\ 0{,}5\,\sigma_{w0}\,;\ 5\,\sigma_{w0}\right)}\\
+\moi{\sigma_\theta} &\moi{{}= c\,n_g = 3{,}5\times10^{-4}\ \text{rad}/\!\sqrt{\text{s}}}\\
+\moi{\sigma_v} &\moi{{}= c\,\sigma_a\sqrt{\Delta t} = 0{,}028\ \text{m/s}/\!\sqrt{\text{s}}}\\
+\moi{s} &\moi{{}= \sqrt{\frac{\big\langle(\hat w_i(t+\tau)-\hat w_i(t))^2\big\rangle}{\tau}}}\\
+\moi{\sigma_w} &\moi{{}= \min\!\big(\max(s,\ 0{,}5\,\sigma_{w0}),\ 5\,\sigma_{w0}\big)}\\
 \sigma_{b_g} &= 10^{-3}\sqrt{T_{\!E}} = 1{,}1\times10^{-4}\ \text{rad/s}/\!\sqrt{\text{s}}\\
-\sigma_{b_a} &= 2\times10^{-2}\sqrt{T_{\!E}} = 2{,}2\times10^{-3}\ \text{m/s}^2/\!\sqrt{\text{s}}\\
-\sigma_{b_m} &= 10^{-5}\ \text{rad}/\!\sqrt{\text{s}},\qquad \sigma_p=0,\qquad \sigma_k=0
+\sigma_{b_a} &= 0{,}02\sqrt{T_{\!E}} = 2{,}2\times10^{-3}\ \text{m/s}^2/\!\sqrt{\text{s}}\\
+\sigma_{b_m} &= 10^{-5}\ \text{rad}/\!\sqrt{\text{s}},\quad \sigma_p=0,\quad \sigma_k=0
 \end{align*}
-\moi{với $\tau=20$ s. $\sigma_w$ được học trong từng chuyến bay, lúc còn GNSS, rồi dùng cho đoạn bay mù.}
-}
-\giai{\textbf{$\sigma_\theta$, $\sigma_v$} nói bộ lọc tin con quay và gia tốc kế đến đâu: càng nhỏ càng tin. Bản mới tin con quay hơn khoảng 4{,}7 lần, tin gia tốc kế hơn khoảng 1{,}4 lần.
-$n_g$: mật độ nhiễu con quay MPU-9250 (datasheet); $\sigma_a=0{,}10$ m/s$^2$: nhiễu một mẫu gia tốc kế 50 Hz (giá trị thiết kế).\\
-\textbf{$\sigma_w$} nói gió được phép đổi nhanh cỡ nào. Bản mới đo nó từ chính ước lượng gió $\hat w_i$ (ghi 5 lần mỗi giây, $i$ = bắc, đông; $\langle\cdot\rangle$ là trung bình trên mọi thời điểm $t$ và hai thành phần,
-tính từ lúc máy bay quay lại vùng có GNSS đến lúc qua ranh giới): gió ước lượng đổi bao nhiêu sau $\tau=20$ s. $\sigma_{w0}=0{,}022$ là mức cũ; kết quả bị chặn trong khoảng 0{,}5 đến 5 lần mức cũ.
-Trung vị đo được trên gió thật: 0{,}032 (bay thẳng) và 0{,}044 (bay hình).\\
-\textbf{Ý định:} $\sigma_w$ lớn hơn và $\sigma_\theta,\sigma_v$ nhỏ hơn thì khi lực cản đổi, bộ lọc sẽ nghiêng về kết luận ``gió đổi'' thay vì ``mình đổi vận tốc''.
-$c=2$, $\tau=20$ s và khoảng chặn là lựa chọn của nghiên cứu này, không có nguồn.}
+\moi{với $n_g=0{,}01^\circ\!/\text{s}/\!\sqrt{\text{Hz}}$, $\sigma_a=0{,}10$ m/s$^2$, $\tau=20$ s, $\sigma_{w0}=0{,}022$.}
 
-\section*{5. Bước sửa chung cho mọi phép đo}
-\hai{g5}{
-Phép đo $\mathbf{z}$, dự đoán $h(\mathbf{x})$, phần dư $\mathbf{r}=\mathbf{z}-h(\mathbf{x})$, nhiễu đo $\mathbf{R}_z$:
-\[ \KK=\PP\,\HH^{\!\top}\big(\HH\,\PP\,\HH^{\!\top}+\mathbf{R}_z\big)^{-1},\qquad \mathbf{x}\leftarrow\mathbf{x}+\KK\,\mathbf{r} \]
-\[ \PP\leftarrow(\I-\KK\HH)\,\PP\,(\I-\KK\HH)^{\!\top}+\KK\,\mathbf{R}_z\,\KK^{\!\top},\qquad \R\leftarrow\R\exp\!\big(\sk{\dth}\big),\ \ \dth\leftarrow\mathbf{0} \]
-}{
-Phép đo $\mathbf{z}$, dự đoán $h(\mathbf{x})$, phần dư $\mathbf{r}=\mathbf{z}-h(\mathbf{x})$, nhiễu đo $\mathbf{R}_z$:
-\[ \KK=\PP\,\HH^{\!\top}\big(\HH\,\PP\,\HH^{\!\top}+\mathbf{R}_z\big)^{-1},\qquad \mathbf{x}\leftarrow\mathbf{x}+\KK\,\mathbf{r} \]
-\[ \PP\leftarrow(\I-\KK\HH)\,\PP\,(\I-\KK\HH)^{\!\top}+\KK\,\mathbf{R}_z\,\KK^{\!\top},\qquad \R\leftarrow\R\exp\!\big(\sk{\dth}\big),\ \ \dth\leftarrow\mathbf{0} \]
+\moi{$\sigma_w$ được học trong từng chuyến bay, lúc còn GNSS, rồi dùng cho đoạn bay mù.}
 }
-\giai{$\KK$ quyết định phần dư được chia cho trạng thái nào, bao nhiêu: trạng thái nào đang kém chắc (phần tương ứng trong $\PP$ lớn) thì bị sửa nhiều.
-Công thức giống hệt nhau; nhưng vì $\PP$ lớn lên theo $\QQ$ khác nhau nên $\KK$ của hai bộ lọc ra khác nhau. Đây là đường duy nhất mà thay đổi ở mục 4 tác động vào kết quả.}
+\textbf{Giải thích.} $\sigma_\theta$, $\sigma_v$ nói bộ lọc tin con quay và gia tốc kế đến đâu: càng nhỏ càng tin. Bản mới tin con quay hơn khoảng 4{,}7 lần, tin gia tốc kế hơn khoảng 1{,}4 lần.
+$n_g$ là mật độ nhiễu con quay MPU-9250 (datasheet); $\sigma_a$ là nhiễu một mẫu gia tốc kế 50 Hz (giá trị thiết kế).
 
-\section*{6. GNSS (5 Hz) --- chỉ khi còn ở ngoài vùng mất tín hiệu}
-\hai{g6}{
-\[ \mathbf{z}=\begin{bmatrix}\pp_{\text{GNSS}}\\ \vv_{\text{GNSS}}\end{bmatrix},\quad h=\begin{bmatrix}\pp\\ \vv\end{bmatrix},\quad
-\mathbf{R}_z=\operatorname{diag}\big(0{,}5^2,\,0{,}5^2,\,(10^3)^2,\ 0{,}3^2,\,0{,}3^2,\,0{,}5^2\big) \]
-}{
-\[ \mathbf{z}=\begin{bmatrix}\pp_{\text{GNSS}}\\ \vv_{\text{GNSS}}\end{bmatrix},\quad h=\begin{bmatrix}\pp\\ \vv\end{bmatrix},\quad
-\mathbf{R}_z=\operatorname{diag}\big(0{,}5^2,\,0{,}5^2,\,(10^3)^2,\ 0{,}3^2,\,0{,}3^2,\,0{,}5^2\big) \]
-}
-\giai{Vị trí ngang 0{,}5 m, vận tốc ngang 0{,}3 m/s, vận tốc đứng 0{,}5 m/s (mặc định EKF3). Độ cao GNSS không được dùng (độ lệch chuẩn $10^3$ m). Khi bay mù, bước này không còn.}
+$\sigma_w$ nói gió được phép đổi nhanh cỡ nào. Bản mới đo nó từ chính ước lượng gió $\hat w_i$, ghi 5 lần mỗi giây ($i$ = bắc, đông): gió ước lượng đổi bao nhiêu sau $\tau=20$ s.
+$\langle\cdot\rangle$ là trung bình trên mọi thời điểm $t$ và hai thành phần, tính từ lúc máy bay quay lại vùng có GNSS đến lúc qua ranh giới. Kết quả bị chặn trong khoảng 0{,}5 đến 5 lần mức cũ $\sigma_{w0}$.
+Trung vị đo được trên gió thật: 0{,}032 (bay thẳng) và 0{,}044 (bay hình).
 
-\section*{7. Khí áp kế (5 Hz, khi không có GNSS)}
-\hai{g7}{
-\[ z=p_z+\text{nhiễu},\qquad h=p_z,\qquad R_z=2{,}0^2\ \text{m}^2 \]
-}{
-\[ z=p_z+\text{nhiễu},\qquad h=p_z,\qquad R_z=2{,}0^2\ \text{m}^2 \]
-}
-\giai{Giữ độ cao khi bay mù. Không cho thông tin gì về vị trí ngang.}
+Ý định: $\sigma_w$ lớn hơn và $\sigma_\theta$, $\sigma_v$ nhỏ hơn thì khi lực cản đổi, bộ lọc sẽ nghiêng về kết luận ``gió đổi'' thay vì ``mình đổi vận tốc''.
+$c=2$, $\tau=20$ s và khoảng chặn là lựa chọn của nghiên cứu này, không có nguồn.
 
-\section*{8. La bàn (10 Hz)}
-\hai{g8}{
-\[ z=\psi+b_m+\text{nhiễu},\qquad h=\psi(\R)+b_m,\qquad \psi(\R)=\operatorname{atan2}(R_{21},R_{11}) \]
-\[ \HH_{\theta}=\Big[-\tfrac{R_{31}R_{11}}{n^2},\ -\tfrac{R_{31}R_{21}}{n^2},\ 1\Big]\R,\quad n^2=R_{11}^2+R_{21}^2,\qquad \HH_{b_m}=1 \]
-\[ R_z=\Big(\tfrac{0{,}05\ \text{G}}{0{,}43\ \text{G}}\Big)^{2}\ \text{rad}^2 \]
+\section{Bước sửa chung cho mọi phép đo}\label{sec:upd}
+Phép đo $\mathbf{z}$, dự đoán $h(\mathbf{x})$, phần dư $\mathbf{r}=\mathbf{z}-h(\mathbf{x})$, nhiễu đo $\mathbf{R}_z$, ma trận $\HH=\partial h/\partial\mathbf{x}$.
+\hai{
+\begin{align*}
+\KK&=\PP\,\HH^{\!\top}\big(\HH\,\PP\,\HH^{\!\top}+\mathbf{R}_z\big)^{-1}\\
+\mathbf{x}&\leftarrow\mathbf{x}+\KK\,\mathbf{r}\\
+\PP&\leftarrow(\I-\KK\HH)\,\PP\,(\I-\KK\HH)^{\!\top}+\KK\,\mathbf{R}_z\,\KK^{\!\top}\\
+\R&\leftarrow\R\exp\!\big(\sk{\dth}\big),\quad \dth\leftarrow\mathbf{0}
+\end{align*}
 }{
-\[ z=\psi+b_m+\text{nhiễu},\qquad h=\psi(\R)+b_m,\qquad \psi(\R)=\operatorname{atan2}(R_{21},R_{11}) \]
-\[ \HH_{\theta}=\Big[-\tfrac{R_{31}R_{11}}{n^2},\ -\tfrac{R_{31}R_{21}}{n^2},\ 1\Big]\R,\quad n^2=R_{11}^2+R_{21}^2,\qquad \HH_{b_m}=1 \]
-\[ R_z=\Big(\tfrac{0{,}05\ \text{G}}{0{,}43\ \text{G}}\Big)^{2}\ \text{rad}^2 \]
+\begin{align*}
+\KK&=\PP\,\HH^{\!\top}\big(\HH\,\PP\,\HH^{\!\top}+\mathbf{R}_z\big)^{-1}\\
+\mathbf{x}&\leftarrow\mathbf{x}+\KK\,\mathbf{r}\\
+\PP&\leftarrow(\I-\KK\HH)\,\PP\,(\I-\KK\HH)^{\!\top}+\KK\,\mathbf{R}_z\,\KK^{\!\top}\\
+\R&\leftarrow\R\exp\!\big(\sk{\dth}\big),\quad \dth\leftarrow\mathbf{0}
+\end{align*}
 }
-\giai{$\psi$: hướng mũi. La bàn giữ hướng mũi cả khi bay mù. Nhiễu đo $\approx 6{,}7^\circ$ là mức nhiễu từ trường mặc định của EKF3 (0{,}05 gauss) chia cho từ trường ngang 0{,}43 gauss;
-phép đổi này là của nghiên cứu này.}
+\textbf{Giải thích.} $\KK$ quyết định phần dư được chia cho trạng thái nào, bao nhiêu: trạng thái nào đang kém chắc (phần tương ứng trong $\PP$ lớn) thì bị sửa nhiều.
+Công thức giống hệt nhau; nhưng vì $\PP$ lớn lên theo $\QQ$ khác nhau nên $\KK$ của hai bộ lọc ra khác nhau. Đây là đường duy nhất mà thay đổi ở mục~\ref{sec:Q} tác động vào kết quả.
 
-\section*{9. Lực cản (10 Hz) --- nguồn thông tin duy nhất về gió}
-\hai{g9}{
-\[ \uu=\R^{\!\top}\!\Big(\vv-\begin{bmatrix}\ww\\0\end{bmatrix}\Big),\qquad g(|\uu|)=K_B|\uu|+K_M \]
-\[ \mathbf{z}=\aaa_{m,xy},\qquad h=-\kk\odot g(|\uu|)\,\uu_{xy}+\bb_{a,xy},\qquad \mathbf{R}_z=0{,}5^2\,\I_2\ (\text{m/s}^2)^2 \]
-\[ \mathbf{D}=\frac{\partial h}{\partial\uu}=-\operatorname{diag}(\kk)\Big(g\,\I_{2\times3}+\frac{K_B}{|\uu|}\,\uu_{xy}\uu^{\!\top}\Big) \]
-\[ \HH_\theta=\mathbf{D}\,\sk{\uu},\quad \HH_v=\mathbf{D}\,\R^{\!\top},\quad \HH_w=-\big(\mathbf{D}\,\R^{\!\top}\big)_{[:,1:2]},\quad \HH_{b_a}=\I_2 \]
+\section{GNSS (5 Hz), chỉ khi còn ở ngoài vùng mất tín hiệu}
+\hai{
+\begin{align*}
+\mathbf{z}&=\begin{bmatrix}\pp_{\text{GNSS}}\\ \vv_{\text{GNSS}}\end{bmatrix},\qquad h=\begin{bmatrix}\pp\\ \vv\end{bmatrix}\\
+\mathbf{R}_z&=\operatorname{diag}\big(0{,}5^2,\,0{,}5^2,\,(10^3)^2,\\ &\qquad\quad\ \ 0{,}3^2,\,0{,}3^2,\,0{,}5^2\big)
+\end{align*}
 }{
-\[ \uu=\R^{\!\top}\!\Big(\vv-\begin{bmatrix}\ww\\0\end{bmatrix}\Big),\qquad g(|\uu|)=K_B|\uu|+K_M \]
-\[ \mathbf{z}=\aaa_{m,xy},\qquad h=-\kk\odot g(|\uu|)\,\uu_{xy}+\bb_{a,xy},\qquad \mathbf{R}_z=0{,}5^2\,\I_2\ (\text{m/s}^2)^2 \]
-\[ \mathbf{D}=\frac{\partial h}{\partial\uu}=-\operatorname{diag}(\kk)\Big(g\,\I_{2\times3}+\frac{K_B}{|\uu|}\,\uu_{xy}\uu^{\!\top}\Big) \]
-\[ \HH_\theta=\mathbf{D}\,\sk{\uu},\quad \HH_v=\mathbf{D}\,\R^{\!\top},\quad \HH_w=-\big(\mathbf{D}\,\R^{\!\top}\big)_{[:,1:2]},\quad \HH_{b_a}=\I_2 \]
+\begin{align*}
+\mathbf{z}&=\begin{bmatrix}\pp_{\text{GNSS}}\\ \vv_{\text{GNSS}}\end{bmatrix},\qquad h=\begin{bmatrix}\pp\\ \vv\end{bmatrix}\\
+\mathbf{R}_z&=\operatorname{diag}\big(0{,}5^2,\,0{,}5^2,\,(10^3)^2,\\ &\qquad\quad\ \ 0{,}3^2,\,0{,}3^2,\,0{,}5^2\big)
+\end{align*}
 }
-\giai{$\uu$: vận tốc so với không khí, trong trục thân. Trên máy bay bốn cánh quạt, gia tốc kế theo trục $x$, $y$ của thân chỉ cảm được lực cản, nên nó đo được $\uu$.
+\textbf{Giải thích.} Vị trí ngang 0{,}5 m, vận tốc ngang 0{,}3 m/s, vận tốc đứng 0{,}5 m/s (mặc định EKF3). Độ cao GNSS không được dùng (độ lệch chuẩn $10^3$ m). Khi bay mù, bước này không còn.
+
+\section{Khí áp kế (5 Hz, khi không có GNSS)}
+\hai{
+\[ z=p_z+\text{nhiễu},\quad h=p_z,\quad R_z=2{,}0^2\ \text{m}^2 \]
+}{
+\[ z=p_z+\text{nhiễu},\quad h=p_z,\quad R_z=2{,}0^2\ \text{m}^2 \]
+}
+\textbf{Giải thích.} Giữ độ cao khi bay mù. Không cho thông tin gì về vị trí ngang.
+
+\section{La bàn (10 Hz)}
+\hai{
+\begin{align*}
+z&=\psi+b_m+\text{nhiễu},\qquad h=\psi(\R)+b_m\\
+\psi(\R)&=\operatorname{atan2}(R_{21},R_{11})\\
+\HH_{\theta}&=\Big[-\tfrac{R_{31}R_{11}}{n^2},\ -\tfrac{R_{31}R_{21}}{n^2},\ 1\Big]\R\\
+n^2&=R_{11}^2+R_{21}^2,\qquad \HH_{b_m}=1\\
+R_z&=\big(0{,}05\ \text{G}\,/\,0{,}43\ \text{G}\big)^{2}\ \text{rad}^2
+\end{align*}
+}{
+\begin{align*}
+z&=\psi+b_m+\text{nhiễu},\qquad h=\psi(\R)+b_m\\
+\psi(\R)&=\operatorname{atan2}(R_{21},R_{11})\\
+\HH_{\theta}&=\Big[-\tfrac{R_{31}R_{11}}{n^2},\ -\tfrac{R_{31}R_{21}}{n^2},\ 1\Big]\R\\
+n^2&=R_{11}^2+R_{21}^2,\qquad \HH_{b_m}=1\\
+R_z&=\big(0{,}05\ \text{G}\,/\,0{,}43\ \text{G}\big)^{2}\ \text{rad}^2
+\end{align*}
+}
+\textbf{Giải thích.} $\psi$: hướng mũi. La bàn giữ hướng mũi cả khi bay mù. Nhiễu đo $\approx 6{,}7^\circ$ là mức nhiễu từ trường mặc định của EKF3 (0{,}05 gauss) chia cho từ trường ngang 0{,}43 gauss;
+phép đổi này là của nghiên cứu này.
+
+\section{Lực cản (10 Hz): nguồn thông tin duy nhất về gió}\label{sec:drag}
+\hai{
+\begin{align*}
+\uu&=\R^{\!\top}\!\Big(\vv-\begin{bmatrix}\ww\\0\end{bmatrix}\Big)\\
+g(|\uu|)&=K_B|\uu|+K_M\\
+\mathbf{z}&=\aaa_{m,xy}\\
+h&=-\kk\odot g(|\uu|)\,\uu_{xy}+\bb_{a,xy}\\
+\mathbf{R}_z&=0{,}5^2\,\I_2\ (\text{m/s}^2)^2\\
+\mathbf{D}&=-\operatorname{diag}(\kk)\Big(g\,\I_{2\times3}+\tfrac{K_B}{|\uu|}\,\uu_{xy}\uu^{\!\top}\Big)\\
+\HH_\theta&=\mathbf{D}\,\sk{\uu},\qquad \HH_v=\mathbf{D}\,\R^{\!\top}\\
+\HH_w&=-\big(\mathbf{D}\,\R^{\!\top}\big)_{[:,1:2]},\qquad \HH_{b_a}=\I_2
+\end{align*}
+}{
+\begin{align*}
+\uu&=\R^{\!\top}\!\Big(\vv-\begin{bmatrix}\ww\\0\end{bmatrix}\Big)\\
+g(|\uu|)&=K_B|\uu|+K_M\\
+\mathbf{z}&=\aaa_{m,xy}\\
+h&=-\kk\odot g(|\uu|)\,\uu_{xy}+\bb_{a,xy}\\
+\mathbf{R}_z&=0{,}5^2\,\I_2\ (\text{m/s}^2)^2\\
+\mathbf{D}&=-\operatorname{diag}(\kk)\Big(g\,\I_{2\times3}+\tfrac{K_B}{|\uu|}\,\uu_{xy}\uu^{\!\top}\Big)\\
+\HH_\theta&=\mathbf{D}\,\sk{\uu},\qquad \HH_v=\mathbf{D}\,\R^{\!\top}\\
+\HH_w&=-\big(\mathbf{D}\,\R^{\!\top}\big)_{[:,1:2]},\qquad \HH_{b_a}=\I_2
+\end{align*}
+}
+\textbf{Giải thích.} $\uu$: vận tốc so với không khí, trong trục thân; $\mathbf{D}=\partial h/\partial\uu$. Trên máy bay bốn cánh quạt, gia tốc kế theo trục $x$, $y$ của thân chỉ cảm được lực cản, nên nó đo được $\uu$.
 $K_B=\tfrac12\rho\,C_dA/m=0{,}0095$ 1/m (cản thân), $K_M=0{,}165/1{,}5=0{,}110$ 1/s (cản do cánh quạt).
-Phép đo này chỉ cho biết \textbf{hiệu} $\vv-\ww$. Khi còn GNSS, $\vv$ được ghim nên suy ra được $\ww$. Khi bay mù, một thay đổi của lực cản có thể là do $\vv$ đổi hoặc $\ww$ đổi;
-bộ lọc chia theo $\PP$, tức theo các con số ở mục 4.}
 
-\section*{10. Khi bay mù}
-\hai{g10}{
-Bỏ mục 6. Còn lại: dự đoán (2, 3), khí áp (7), la bàn (8), lực cản (9).\\[2pt]
-Bộ điều khiển lái theo $\hat\pp$, $\hat\vv$ của chính bộ lọc này.\\[2pt]
-$\sigma_w=0{,}022$ m/s$/\!\sqrt{\text{s}}$ (như lúc có GNSS).
+Phép đo này chỉ cho biết \emph{hiệu} $\vv-\ww$. Khi còn GNSS, $\vv$ được ghim nên suy ra được $\ww$. Khi bay mù, một thay đổi của lực cản có thể là do $\vv$ đổi hoặc $\ww$ đổi;
+bộ lọc chia theo $\PP$, tức theo các con số ở mục~\ref{sec:Q}.
+
+\section{Khi bay mù}
+\hai{
+Bỏ bước GNSS. Còn lại: dự đoán, khí áp, la bàn, lực cản.
+
+Bộ điều khiển lái theo $\hat\pp$, $\hat\vv$ của chính bộ lọc này.
+
+$\sigma_w=0{,}022$ m/s$/\!\sqrt{\text{s}}$, như lúc có GNSS.
 }{
-Bỏ mục 6. Còn lại: dự đoán (2, 3), khí áp (7), la bàn (8), lực cản (9).\\[2pt]
-Bộ điều khiển lái theo $\hat\pp$, $\hat\vv$ của chính bộ lọc này.\\[2pt]
-\moi{$\sigma_w$ = giá trị học được ở mục 4, đặt tại thời điểm qua ranh giới.}
-}
-\giai{Vị trí ngang khi bay mù là $\hat\pp(t)=\hat\pp(0)+\int_0^t\hat\vv\,dt$ với $\hat\vv\approx\hat\uu+\hat\ww$: vận tốc so với không khí (còn đo được) cộng gió (không còn đo được).}
+Bỏ bước GNSS. Còn lại: dự đoán, khí áp, la bàn, lực cản.
 
-\section*{11. Hiệp phương sai ban đầu (độ lệch chuẩn) --- giống nhau}
-\hai{g11}{
-Nghiêng $1^\circ$, hướng $3^\circ$; vận tốc 0{,}2 / 0{,}2 / 0{,}3 m/s; vị trí 2 / 2 / 4 m;\\
-$\bb_g$: $0{,}15^\circ$/s; $\bb_a$: 0{,}15 m/s$^2$; gió 3 m/s; $b_m$: $2^\circ$; $\kk$: 0.
+Bộ điều khiển lái theo $\hat\pp$, $\hat\vv$ của chính bộ lọc này.
+
+\moi{$\sigma_w$ = giá trị học được ở mục~\ref{sec:Q}, đặt tại thời điểm qua ranh giới.}
+}
+\textbf{Giải thích.} Vị trí ngang khi bay mù là $\hat\pp(t)=\hat\pp(0)+\int_0^t\hat\vv\,dt$ với $\hat\vv\approx\hat\uu+\hat\ww$: vận tốc so với không khí (còn đo được) cộng gió (không còn đo được).
+
+\section{Hiệp phương sai ban đầu (độ lệch chuẩn)}
+\hai{
+Nghiêng $1^\circ$, hướng $3^\circ$; vận tốc 0{,}2 / 0{,}2 / 0{,}3 m/s; vị trí 2 / 2 / 4 m; $\bb_g$: $0{,}15^\circ$/s; $\bb_a$: 0{,}15 m/s$^2$; gió 3 m/s; $b_m$: $2^\circ$; $\kk$: 0.
 }{
-Nghiêng $1^\circ$, hướng $3^\circ$; vận tốc 0{,}2 / 0{,}2 / 0{,}3 m/s; vị trí 2 / 2 / 4 m;\\
-$\bb_g$: $0{,}15^\circ$/s; $\bb_a$: 0{,}15 m/s$^2$; gió 3 m/s; $b_m$: $2^\circ$; $\kk$: 0.
+Nghiêng $1^\circ$, hướng $3^\circ$; vận tốc 0{,}2 / 0{,}2 / 0{,}3 m/s; vị trí 2 / 2 / 4 m; $\bb_g$: $0{,}15^\circ$/s; $\bb_a$: 0{,}15 m/s$^2$; gió 3 m/s; $b_m$: $2^\circ$; $\kk$: 0.
 }
 
-\section*{12. Tóm tắt chỗ khác nhau và kết quả đo}
-\begin{center}\renewcommand{\arraystretch}{1.25}
-\begin{tabular}{@{}lccl@{}}
+\section{Tóm tắt chỗ khác nhau và kết quả đo}
+\begin{center}\small\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}p{6.2cm}ccp{4.3cm}@{}}
 \toprule
  & Bộ lọc cũ & \moi{Bộ lọc mới} & Ghi chú\\
 \midrule
 $\sigma_\theta$ [rad$/\!\sqrt{\text{s}}$] & $1{,}64\times10^{-3}$ & \moi{$3{,}5\times10^{-4}$} & tin con quay hơn 4{,}7 lần\\
 $\sigma_v$ [m/s$/\!\sqrt{\text{s}}$] & 0{,}038 & \moi{0{,}028} & tin gia tốc kế hơn 1{,}4 lần\\
-$\sigma_w$ [m/s$/\!\sqrt{\text{s}}$] & 0{,}022 (cố định) & \moi{học trong chuyến bay; trung vị 0{,}032 / 0{,}044} & bay thẳng / bay hình\\
+$\sigma_w$ [m/s$/\!\sqrt{\text{s}}$] & 0{,}022 & \moi{0{,}032 / 0{,}044} & mới: học trong chuyến bay; trung vị bay thẳng / bay hình\\
 Mọi phương trình khác & \multicolumn{2}{c}{giống nhau} & \\
 \midrule
 Quãng bay mù, bay thẳng (W = 100 m, trung vị) & 1005 m & 1031 m & $+2\,\%$ (từ $+1$ đến $+2\,\%$)\\
-Quãng bay mù, bay hình & 958 m & 1030 m & so với cũ + bay thẳng: $+1\,\%$ (từ $-1$ đến $+3\,\%$)\\
-Ước lượng gió đổi theo gió thật khi bay mù (1 = theo hết) & $\approx 0$ & $\approx 0$ & biết gió thật: 1\\
-Máy bay bị gió cuốn theo (0 = giữ được đường bay) & $\approx 0{,}8$ & $\approx 0{,}8$ & biết gió thật: 0\\
+Quãng bay mù, bay hình & 958 m & 1030 m & mới + bay hình so với cũ + bay thẳng: $+1\,\%$ (từ $-1$ đến $+3\,\%$)\\
+Ước lượng gió đổi theo gió thật khi bay mù (1 = theo hết) & $\approx 0$ & $\approx 0$ & nếu biết gió thật: 1\\
+Máy bay bị gió cuốn theo (0 = giữ được đường bay) & $\approx 0{,}8$ & $\approx 0{,}8$ & nếu biết gió thật: 0\\
 \bottomrule
 \end{tabular}\end{center}
-{\small Số đo: 520 chuyến bay mô phỏng trên gió đo ngoài trời, 8 m/s, lấy đà 30 s, lượt chạy GitHub 47759962583 (báo cáo \texttt{docs/results/solo\_noai\_realtime\_filter\_2026-12-07.md}).
-Kết luận: thay ba con số nhiễu chưa làm bộ lọc theo được gió đổi khi bay mù.}
+Số đo: 520 chuyến bay mô phỏng trên gió đo ngoài trời, 8 m/s, lấy đà 30 s, lượt chạy GitHub 47759962583
+(báo cáo \texttt{docs/results/solo\_noai\_realtime\_filter\_2026-12-07.md}).
+Kết luận: thay ba con số nhiễu chưa làm bộ lọc theo được gió đổi khi bay mù.
 \end{document}
