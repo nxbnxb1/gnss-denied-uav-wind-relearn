@@ -25,7 +25,8 @@ if "throttle" not in rot:
     lo, hi = cfg["flight"]["calibrated_airspeed_mps"]
     check("drag exponent is 1 (linear) with D given", cfg["drag"]["exponent"] == 1 and len(D) == 3, f"D = {D} N s/m")
     twr = 4 * rot["thrust_gf"][-1] * 1e-3 * g / (m * g)
-    check("thrust-to-weight ratio >= 2", twr >= 2, f"{twr:.2f} (rotor limit is an estimate)")
+    hover = 1 / twr
+    check("thrust-to-weight ratio >= 1.5", twr >= 1.5, f"{twr:.2f}; hover command {hover:.2f} (airframe file of the vehicle: 0.61)")
     tilt = math.degrees(math.atan(D[0] * hi / (m * g)))
     check(f"equilibrium tilt angle at {hi:.0f} m/s airspeed (end of the calibrated range) below the limit",
           tilt < cfg["flight"]["tilt_max_deg"], f"{tilt:.1f} deg")
