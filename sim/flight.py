@@ -20,12 +20,12 @@ from .wind import SEEN_DAYS, Wind, dryden
 DT = 0.01                    # s, truth and control step
 ALT = 50.0                   # m
 V_LEAD = 8.0                 # m/s, speed of the normal mission before anything else
-T_LEAD = 625.0               # s, lead-in: 5000 m of straight flight with GNSS up to the boundary, once per wind case
-T_LEAD_END = 630.0           # s, wind time at which the lead-in ends = first boundary crossing (same for every flight of a case)
+T_LEAD = 62.5                # s, lead-in: 500 m of straight flight with GNSS up to the boundary, once per wind case
+T_LEAD_END = 70.0            # s, wind time at which the lead-in ends = first boundary crossing (same for every flight of a case)
 T_LEAD_TRAIN = 60.0          # s, lead-in of the AI training flights (the AI log starts later; long enough for the filter to settle)
 T_DET = 5.0                  # s, blind flight into the denied zone before the loss is acted on (design; equal to the PX4 EKF2_NOAID_TOUT default)
 D_OUT_MIN = 200.0            # m, shortest distance flown back out of the denied zone before the pattern starts
-T_APP = 60.0                 # s, shortest straight flight at the entry speed before the second crossing (run-up)
+T_APP = 30.0                 # s, shortest straight flight at the entry speed before the second crossing (run-up)
 MARGIN = 30.0                # m, the pattern and the turn towards the boundary stay at least this far outside
 A_RUN = 1.5                  # m/s^2, speed change
 A_TURN = 2.0                 # m/s^2, centripetal acceleration in turns
@@ -531,7 +531,7 @@ def training_sample(seed):
     truth = Truth(rng, 1.0)
     n_c = int(rng.choice([1, 2, 4]))
     pattern = str(rng.choice(PATTERNS))
-    V_D = float(rng.choice([2.0, 5.0, 8.0, 11.0, 14.0]))
+    V_D = float(rng.choice([2.0, 5.0, 8.0, 11.0]))
     lead = lead_in(truth, wind, 1.0, T_lead=T_LEAD_TRAIN)
     try:
         state = pattern_arm(pattern, n_c, V_D, truth, wind, copy.deepcopy(lead))

@@ -39,7 +39,7 @@ GRIDS = {
     # final grid (docs/method): the five patterns, cycle counts and speeds agreed in docs/GRID_PLAN.md section 4,
     # new Dryden cases, every usable measured day. The full oracle S5 runs to the technical time limit, so it is
     # flown only in the component-study cell.
-    "final": dict(patterns=list(flight.PATTERNS), N_C=[1, 2, 4], V_D=[2.0, 5.0, 8.0, 11.0, 14.0], scale=[1.0, 0.1, 0.01],
+    "final": dict(patterns=list(flight.PATTERNS), N_C=[1, 2, 4], V_D=[2.0, 5.0, 8.0, 11.0], scale=[1.0, 0.1, 0.01],
                   scale_arm=dict(patterns=["sweep"], N_C=[2]),
                   dryden=([2.0, 4.0, 6.0, 8.0, 10.0], 3), intensity=[0.5, 1.0, 2.0], id_base=300000,
                   measured=("all", 12), measured_total=132,
