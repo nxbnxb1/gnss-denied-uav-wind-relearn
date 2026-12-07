@@ -26,9 +26,11 @@ if "throttle" not in rot:
     check("drag exponent is 1 (linear) with D given", cfg["drag"]["exponent"] == 1 and len(D) == 3, f"D = {D} N s/m")
     twr = 4 * rot["thrust_gf"][-1] * 1e-3 * g / (m * g)
     check("thrust-to-weight ratio >= 2", twr >= 2, f"{twr:.2f} (rotor limit is an estimate)")
-    for v in (hi, 14.0, 20.0):
-        tilt = math.degrees(math.atan(D[0] * v / (m * g)))
-        check(f"equilibrium tilt angle at {v:.0f} m/s airspeed below the limit", tilt < cfg["flight"]["tilt_max_deg"], f"{tilt:.1f} deg")
+    tilt = math.degrees(math.atan(D[0] * hi / (m * g)))
+    check(f"equilibrium tilt angle at {hi:.0f} m/s airspeed (end of the calibrated range) below the limit",
+          tilt < cfg["flight"]["tilt_max_deg"], f"{tilt:.1f} deg")
+    v_lim = m * g * math.tan(math.radians(cfg["flight"]["tilt_max_deg"])) / D[0]
+    print(f"Airspeed at the bank limit of {cfg['flight']['tilt_max_deg']} deg with the linear drag model: {v_lim:.1f} m/s (extrapolated above {hi} m/s)")
     print(f"Drag over mass: {D[0] / m:.3f} 1/s; drag was calibrated only at {lo}-{hi} m/s, outside is extrapolation.")
     print(f"Linear-drag time constant m/D: {m / D[0]:.1f} s")
     print("RESULT:", "all passed" if ok else "some checks failed")
