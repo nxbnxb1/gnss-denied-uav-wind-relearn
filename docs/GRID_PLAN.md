@@ -136,7 +136,7 @@ Differences from the plan above, decided while writing the code:
 - **S0 (no pattern)** flies straight with GNSS for the same time the others spend on the pattern, then goes blind at the same moment. So S0 and the other methods see the same wind in the blind leg, and "straight" is no longer a separate pattern level.
 - Patterns: speed sweep and circle; durations 60 and 120 s; blind speeds 5, 8, 11 m/s; sensor errors ×1.
 - Wind cases: Dryden 3 mean speeds × 15 seeds = 45; measured: every available set × 3 development days × 8 random start times. A wind case fixes the wind segment and every per-flight random draw, so all design cells and all methods of a case are paired.
-- Two extra component-study methods: **S1k** (baseline filter with the drag coefficient as online states) and **S2kb** (hand over drag coefficient and bias only, keep the filter's own wind).
+- One extra component-study method: **S2kb** (hand over drag coefficient and bias only, keep the filter's own wind).
 - Blind leg limit 240 s instead of 150 s.
 - Measured speed: about 2 s of computing per training flight and about 15 s per flight with 9 methods on one core.
 - Jobs: `smoke` (determinism, oracle and near-ideal checks) → `gen` (20 shards of training flights) → `train` (three networks + learning curve) → `fly` (20 shards) → `merge` (report).
@@ -145,7 +145,7 @@ Differences from the plan above, decided while writing the code:
 
 Same wind cases, patterns, durations, speeds and causal controls as the first trial. Changes:
 
-- Methods: S0, S1, S2, S4, S5 on every flight; component study S1k, S4-hand, S4-blind, S4-rep, S4-1h, S4-noins,
+- Methods: S0, S1, S2, S4, S5 on every flight; component study S4-hand, S4-blind, S4-rep, S4-1h, S4-noins,
   S1+w, S1+kb on sweep, 120 s, 5 and 8 m/s (see [ARCHITECTURE.md](ARCHITECTURE.md) section 6). S3 and the v1
   ablations are gone with the v1 design.
 - Training: 10,000 Dryden flights (pattern + 150 s blind), 30 epochs, three networks (full, 1h, noins) and the
@@ -191,7 +191,7 @@ models: gyro (bias 0.1 °/s, noise 0.05 °/s per 50 Hz sample), magnetometer hea
 barometer (0.5 m); all design values. The AI module now reports 6 numbers (wind, drag coefficient, accelerometer
 bias x/y); the attitude channels of its log come from the autopilot's attitude estimate.
 
-Grid `noai` (workflow `grid-noai`): the same design without the AI module (S0, S1, S0t, S1t, S2, S1k, S1+w, S1+kb,
+Grid `noai` (workflow `grid-noai`): the same design without the AI module (S0, S1, S0t, S1t, S2, S1+w, S1+kb,
 S5 on every flight). No training, about 20–30 minutes. It is run first after any change of the filter.
 
 ## 7. Final grid as implemented (2026-12-06)
@@ -223,4 +223,4 @@ Full description with sources: [method/method.pdf](method/method.pdf). Summary o
 - So the repository must be made public before the final grid, or the grid must run on another machine.
 - Keep runs short: split into batches and avoid pointless re-runs.
 
-- 2026-12-07 diagnosis (single flights, sweep, 2 cycles, 8 m/s): (1) with standard Dryden gusts every method that enters with one wind value leaves the 100 m corridor after 70-180 s, even with the true mean wind and the true drag coefficient, so the methods cannot be told apart there; (2) the 20 s run-up was too short compared with the hundreds of seconds of steady flight of the straight arm, `T_APP` is now 60 s (D_out 200-1300 m, at most about 710 s between the crossings); (3) the filter that estimates the drag coefficient is now switched on at the first GNSS fix after the outage (same step in the straight arm) instead of at take-off. The `check` grid has a low-gust case (intensity 0.1) next to the standard one.
+- 2026-12-07 diagnosis (single flights, sweep, 2 cycles, 8 m/s): (1) with standard Dryden gusts every method that enters with one wind value leaves the 100 m corridor after 70-180 s, even with the true mean wind and the true drag coefficient, so the methods cannot be told apart there; (2) the 20 s run-up was too short compared with the hundreds of seconds of steady flight of the straight arm, `T_APP` is now 60 s (D_out 200-1300 m, at most about 710 s between the crossings); The filter variant that estimated the drag coefficient online (S0k, S1k) gave no gain and was removed. The `check` grid has a low-gust case (intensity 0.1) next to the standard one.

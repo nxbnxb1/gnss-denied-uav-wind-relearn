@@ -94,7 +94,6 @@ squared error of the coarse wind. The true wind is a label only.
 | S4-rep | AI report overwrites the filter states instead of being fused |
 | S4-1h | one head instead of nine wind bands |
 | S4-noins | no integrated-accelerometer channels |
-| S1k | baseline filter with drag coefficient as online states |
 | S1+w, S1+kb | oracle parts: true wind; true coefficients and biases |
 
 ## 7. Known weak points

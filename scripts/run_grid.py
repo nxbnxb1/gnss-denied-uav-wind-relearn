@@ -22,7 +22,7 @@ from sim import flight
 from sim.wind import Measured
 
 BASE = ["S0", "S1", "S0t", "S1t", "S2", "S4", "S1+w", "S5"]
-ABLATION = ["S1k", "S4-hand", "S4-blind", "S4-rep", "S4-1h", "S4-noins", "S1+kb", "S5"]
+ABLATION = ["S4-hand", "S4-blind", "S4-rep", "S4-1h", "S4-noins", "S1+kb", "S5"]
 GRIDS = {
     # name: patterns, completed pattern cycles, blind speeds, sensor scales, Dryden (means, seeds), measured (split, starts per day)
     "small": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0],
@@ -31,7 +31,7 @@ GRIDS = {
     # same design without the AI module: answers "pattern vs straight on" for the navigation filter alone
     "noai": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0],
                  dryden=([2.0, 5.0, 8.0], 15), measured=("dev", 8),
-                 base=["S0", "S1", "S0t", "S1t", "S2", "S1k", "S1+w", "S1+kb", "S5"]),
+                 base=["S0", "S1", "S0t", "S1t", "S2", "S1+w", "S1+kb", "S5"]),
     # final grid (docs/method): the five patterns, cycle counts and speeds agreed in docs/GRID_PLAN.md section 4,
     # new Dryden cases, every usable measured day. The full oracle S5 runs to the technical time limit, so it is
     # flown only in the component-study cell.
@@ -39,13 +39,13 @@ GRIDS = {
                   scale_arm=dict(patterns=["sweep"], N_C=[2]),
                   dryden=([2.0, 4.0, 6.0, 8.0, 10.0], 3), intensity=[0.5, 1.0, 2.0], id_base=300000,
                   measured=("all", 12), measured_total=132,
-                  base=["S0", "S1", "S0k", "S1k", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
+                  base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
                   ablation=dict(patterns=["sweep"], N_C=[2], V_D=[8.0])),
     # test of the whole pipeline with every method of the final grid: one start on every measured wind day (the
     # evaluation wind) plus one low-gust and one standard Dryden case
     "check": dict(patterns=["sweep", "hover"], N_C=[2], V_D=[8.0], scale=[1.0, 0.1], scale_arm=dict(patterns=["sweep"], N_C=[2]),
                   dryden=([5.0], 1), intensity=[0.1, 1.0], id_base=900000, measured=("all", 1),
-                  base=["S0", "S1", "S0k", "S1k", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
+                  base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
                   ablation=dict(patterns=["sweep"], N_C=[2], V_D=[8.0])),
 }
 

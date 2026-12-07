@@ -43,7 +43,6 @@ HOVER_PERIOD = 54.0          # s, one full turn of the nose while hovering (Hatt
 AI_PERIOD = 2.0              # s, the AI module reports once per 2 s in blind flight
 AI_CORR = 10.0               # successive AI reports share most of their data: variance x (20 s / 2 s) when fused
 ALT_TUNING = (0.2, 0.5 ** 2)  # wind process noise and drag measurement variance of the alternative baseline tuning
-K_OPEN = 0.3                 # relative 1-sigma given to the drag coefficient when its online estimation is switched on
 K_SIGMA = 0.15 / np.sqrt(3)  # relative 1-sigma of the drag coefficient (uniform +-15 %), used when the AI reports k
 
 
@@ -222,7 +221,7 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
     p_ref, v_ref, a_ref, psi_ref = ref
     q, c, sensors = st["q"], st["c"], st["sensors"]
     main = st["ekf"]
-    filters = [f for f in (st["ekf"], st["aug"], st["alt"]) if f is not None]
+    filters = [f for f in (st["ekf"], st["alt"]) if f is not None]
     c.hold_xy = p_ref is not None
     p0 = q.p[:2].copy()
     p_sp, v_sp, a_sp = np.array([0, 0, -ALT]), np.zeros(3), np.zeros(3)
@@ -277,12 +276,6 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
                         f.update_gnss(pg, vg)
                     if rec is None and (k_rec == "gnss" and lost or k_rec not in (None, "gnss") and k >= k_rec):
                         rec, k_first = Recorder(vg), k                     # AI switched on: log starts here
-                        if st.get("aug_on") and st["aug"] is None:
-                            # the filter that estimates the drag coefficient is switched on at the same moment:
-                            # a copy of the baseline filter with the variance of k opened
-                            st["aug"] = main.copy()
-                            st["aug"].P[IK, IK] = np.diag((K_OPEN * st["aug"].x[IK]) ** 2)
-                            filters.append(st["aug"])
                     elif rec is not None:
                         S_v.append((vg[:2] + vg_prev[:2]) / 2); S_R.append(R_mid); S_a.append(a_win / n_win)
                         rec.close(R_mid, vg[:2])
@@ -298,7 +291,7 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
     return k + 1
 
 
-def lead_in(truth, wind, scale, with_aug=False, T_lead=T_LEAD, with_alt=False):
+def lead_in(truth, wind, scale, T_lead=T_LEAD, with_alt=False):
     """Normal mission before anything else: straight flight with GNSS up to the boundary at V_LEAD, ending at wind
     time T_LEAD_END. It depends only on the wind case, so it is flown ONCE per wind case; every pattern, cycle
     count, entry speed and method starts from a copy of its end state (vehicle, sensors, filter)."""
@@ -308,7 +301,7 @@ def lead_in(truth, wind, scale, with_aug=False, T_lead=T_LEAD, with_alt=False):
     pg, vg = sensors.gnss(q.p, q.v)
     R0 = sensors.initial_attitude(q.R)
     st = {"q": q, "c": quad.Controller(hold_xy=False), "sensors": sensors, "ekf": EKF(pg, vg, R0, scale),
-          "aug": None, "aug_on": with_aug, "alt": None, "vg": vg,
+          "alt": None, "vg": vg,
           "t": T_LEAD_END - T_lead}
     if with_alt:
         st["alt"] = EKF(pg, vg, R0, scale)
@@ -416,7 +409,7 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
 
 def configure(method, state, obs, truth, wind, models):
     """Build the filter each method starts the blind leg with. Returns (ekf, AI module used in blind flight or None).
-    S0, S1  baseline filter as it is            S0k, S1k  baseline with the drag coefficient as online states
+    S0, S1  baseline filter as it is
     S0t, S1t  baseline filter with the alternative tuning (larger wind process noise and drag measurement noise)
     S2      batch observer (classical competitor, not part of the proposed system)
     S4      baseline filter + AI module: AI report fused at hand-over and every 2 s in blind flight
@@ -424,9 +417,9 @@ def configure(method, state, obs, truth, wind, models):
     S4-hand AI at hand-over only    S4-blind AI in blind flight only    S4-rep AI report overwrites the filter states
     S4-1h   one head instead of 9 wind bands    S4-noins  AI without the integrated-accelerometer channels
     S1+w, S1+kb, S5  ORACLE: true wind / true drag coefficient and sensor biases / both."""
-    e = state[{"S1k": "aug", "S0k": "aug", "S0t": "alt", "S1t": "alt"}.get(method, "ekf")].copy()
+    e = state[{"S0t": "alt", "S1t": "alt"}.get(method, "ekf")].copy()
     e.t = state["t_h"]                                                     # filter clock = wind time from here on
-    if method in ("S0", "S1", "S1k", "S0k", "S0t", "S1t"):
+    if method in ("S0", "S1", "S0t", "S1t"):
         return e, None
     if method == "S2":
         e.set_theta(obs["theta"], obs["P"])
@@ -464,7 +457,7 @@ def run_case(specs, measured=None, models=None):
         return []
     wind = Wind(series)
     truth = Truth(rng, scale)
-    lead = lead_in(truth, wind, scale, with_aug=any("S1k" in sp["methods"] or "S0k" in sp["methods"] for sp in specs),
+    lead = lead_in(truth, wind, scale,
                    with_alt=any("S1t" in sp["methods"] or "S0t" in sp["methods"] for sp in specs))
     rows = []
     for spec in specs:
@@ -510,7 +503,7 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
             row[f"L{W}"], row[f"t{W}"], row[f"cens{W}"] = L, tb, cens
         rows.append(row)
 
-    straight = [m for m in methods if m in ("S0", "S0t", "S0a", "S0k")]                  # never turn back: straight on to the boundary
+    straight = [m for m in methods if m in ("S0", "S0t", "S0a")]                  # never turn back: straight on to the boundary
     if straight:
         st0 = straight_arm(spec["V_D"], truth, wind, copy.deepcopy(lead), state["n_steps"], state["k_rec"])
         for m in straight:

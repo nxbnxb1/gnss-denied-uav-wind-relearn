@@ -81,7 +81,7 @@ class Sensors:
 
 
 class EKF:
-    def __init__(self, p, v, R0, scale=1.0, k=None, k_sigma_rel=0.0):
+    def __init__(self, p, v, R0, scale=1.0, k=None):
         self.R = np.array(R0, float)
         self.x = np.zeros(N)
         self.x[IP3], self.x[IV3] = p, v
@@ -90,7 +90,6 @@ class EKF:
         sig = np.concatenate([np.array([1.0, 1.0, 3.0]) * DEG * s, [0.2, 0.2, 0.3], [2, 2, 4],
                               np.full(3, 0.15 * DEG * s), np.full(3, 0.15 * s), [3, 3], [2.0 * DEG * s], [0, 0]])
         self.P = np.diag(sig ** 2)
-        self.P[IK, IK] = np.diag((k_sigma_rel * self.x[IK]) ** 2)
         self.q_wind = Q_WIND
         self.r_drag = R_DRAG
         self.wind_truth = None                 # oracle only: callable giving the true wind
