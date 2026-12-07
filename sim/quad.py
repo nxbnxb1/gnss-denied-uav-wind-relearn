@@ -4,15 +4,21 @@ Frames: earth NED (north, east, down), body FRD (forward, right, down). R rotate
 The controller (position -> velocity -> thrust direction -> body rate -> 4 rotors) is only a tool to make the
 vehicle follow a reference; it is not a contribution. All controller gains are design choices.
 """
+import os
 import pathlib
 import tomllib
 
 import numpy as np
 
-CFG = tomllib.loads((pathlib.Path(__file__).parent.parent / "config" / "uav.toml").read_text())
+# airframe file: config/<UAV_CONFIG>.toml, default the large airframe "uav"
+UAV = os.environ.get("UAV_CONFIG", "uav")
+CFG = tomllib.loads((pathlib.Path(__file__).parent.parent / "config" / f"{UAV}.toml").read_text())
 G = CFG["constants"]["g"]
 M = CFG["airframe"]["mass"]
-D2 = np.array(CFG["drag"]["D2"])                                 # N s^2/m^2, body axes
+# body drag F = -DRAG * |u|^(DRAG_P - 1) * u: quadratic (DRAG_P = 2, N s^2/m^2) or linear (DRAG_P = 1, N s/m)
+DRAG_P = int(CFG["drag"].get("exponent", 2))
+DRAG = np.array(CFG["drag"]["D2" if DRAG_P == 2 else "D"])
+D2 = DRAG                                                        # old name
 ARM = CFG["airframe"]["motor_to_motor"] / 2
 T_MAX = CFG["rotor"]["thrust_gf"][-1] * 1e-3 * G                 # N per rotor
 K_Q = float(np.mean(np.array(CFG["rotor"]["torque_Nm"]) / (np.array(CFG["rotor"]["thrust_gf"]) * 1e-3 * G)))  # m
@@ -61,7 +67,7 @@ class Quad:
         self.f += (np.clip(f_cmd, 0, T_MAX) - self.f) * (dt / TAU_ROTOR)
         Tt = ALLOC @ self.f
         u = self.R.T @ (self.v - wind)                           # air-relative velocity, body axes
-        sf = -self.d2 * (np.sqrt(u @ u) / M) * u
+        sf = -self.d2 * (np.sqrt(u @ u) ** (DRAG_P - 1) / M) * u
         sf[2] -= Tt[0] / M
         self.v += (G * E3 + self.R @ sf) * dt
         self.p += self.v * dt

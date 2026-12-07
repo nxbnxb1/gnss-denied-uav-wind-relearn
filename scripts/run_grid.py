@@ -33,6 +33,9 @@ GRIDS = {
     "noai": dict(patterns=list(flight.PATTERNS), N_C=[2], V_D=[8.0], scale=[1.0],
                  dryden=([], 0), id_base=950000, measured=("all", 4),
                  base=["S0", "S1", "S0t", "S1t", "S2", "S1+w"]),
+    "noai2": dict(patterns=list(flight.PATTERNS), N_C=[2], V_D=[5.0, 8.0], scale=[1.0],                # same, two entry speeds
+                  dryden=([], 0), id_base=950000, measured=("all", 4),
+                  base=["S0", "S1", "S0t", "S1t", "S2", "S1+w"]),
     # final grid (docs/method): the five patterns, cycle counts and speeds agreed in docs/GRID_PLAN.md section 4,
     # new Dryden cases, every usable measured day. The full oracle S5 runs to the technical time limit, so it is
     # flown only in the component-study cell.
@@ -169,8 +172,8 @@ if __name__ == "__main__":
     keys = sorted({k for r in rows for k in r})
     out = pathlib.Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["commit", "grid", "shard", "planned", "done"] + keys)
+        w = csv.DictWriter(f, fieldnames=["commit", "grid", "uav", "shard", "planned", "done"] + keys)
         w.writeheader()
         for r in rows:
-            w.writerow(dict(r, commit=commit, grid=a.grid, shard=a.shard, planned=n_mine, done=done))
+            w.writerow(dict(r, commit=commit, grid=a.grid, uav=flight.quad.UAV, shard=a.shard, planned=n_mine, done=done))
     print(f"shard {a.shard}/{a.of}: {done}/{n_mine} flights in {len(mine)} wind cases ({sum(len(g) for g in groups)} flights total), {len(rows)} rows, {(time.time() - t0) / 60:.1f} min")

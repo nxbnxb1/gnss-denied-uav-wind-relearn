@@ -17,7 +17,8 @@ import numpy as np
 
 from . import quad
 
-K_NOM = quad.D2[:2] / quad.M                 # nominal drag coefficient over mass [1/m]
+K_NOM = quad.DRAG[:2] / quad.M               # nominal drag coefficient over mass [1/m quadratic, 1/s linear]
+DP = quad.DRAG_P                             # drag exponent: specific force = -k |u|^(DP-1) u
 N = 20
 ITH, IV3, IP3, IBG, IBA, IW, IMAG, IK = (slice(0, 3), slice(3, 6), slice(6, 9), slice(9, 12), slice(12, 15),
                                          slice(15, 17), slice(17, 18), slice(18, 20))
@@ -153,14 +154,15 @@ class EKF:
         u = Rt @ (x[IV3] - np.array([x[15], x[16], 0.0]))
         un = np.sqrt(u @ u) + 1e-9
         k = x[IK]
-        h = -k * un * u[:2] + x[IBM]
-        dh_du = -(k[:, None]) * (un * np.eye(2, 3) + np.outer(u[:2], u) / un)      # 2x3
+        g = un ** (DP - 1)
+        h = -k * g * u[:2] + x[IBM]
+        dh_du = -(k[:, None]) * (g * np.eye(2, 3) + (DP - 1) * un ** (DP - 3) * np.outer(u[:2], u))      # 2x3
         H = np.zeros((2, N))
         H[:, ITH] = dh_du @ quad.hat(u)
         H[:, IV3] = dh_du @ Rt
         H[:, IW] = -(dh_du @ Rt)[:, :2]
         H[0, 12] = H[1, 13] = 1.0
-        H[0, 18], H[1, 19] = -un * u[:2]
+        H[0, 18], H[1, 19] = -g * u[:2]
         self._update(H, a_xy - h, np.array([self.r_drag, self.r_drag]))
 
     def fix(self, idx, val, var=1e-10):

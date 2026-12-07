@@ -1,0 +1,28 @@
+# Small quadrotor: the ENAC research quadrotor of Hattenberger, Bronz, Condomines (IMAV 2021 paper 15, IMAV 2022 paper 4),
+# light frame. Same file layout as uav.toml; only the sections the simulator and the filter read are given.
+# "src H21" = IMAV 2021, "src H22" = IMAV 2022, "design" = a choice or estimate of this study (not in the papers).
+
+[constants]
+g = 9.80665
+
+[airframe]
+name = "ENAC-547"
+mass = 0.547             # kg, src H22 Table 1 (base mass) and Table 3 row 1 (light frame)
+motor_to_motor = 0.47    # m, src H22 Table 1
+layout = "X"             # design
+inertia_kgm2 = [0.0045, 0.0045, 0.0085]   # design: ESTIMATE (4 motor+propeller units of ~0.035 kg on 0.235 m arms + body), not in the papers
+
+[drag]                   # body drag, F = -D * |v_air|^(exponent-1) * v_air
+exponent = 1             # src H21 eq. 4 and H22 section 3.2: drag linear in airspeed between 2 and 9 m/s (rotor drag)
+D = [0.153, 0.153, 0.153]   # N s/m. x, y: src H22 Table 3 row 1 (k = 0.153, k/m = 0.279 1/s, wind-generator calibration);
+                            # independent of the heading (src H21 section 3). z: design (not measured), set equal
+truth_vs_model_rel = 0.15   # design, same as the large airframe
+
+[rotor]                  # T-motor F30 with Dalprop 5x4 three-blade propeller, 3S battery (src H22 Table 1); no thrust table in the papers
+thrust_gf = [550]        # design: ESTIMATE of the maximum thrust per rotor (thrust-to-weight ratio 4 at 0.547 kg)
+torque_Nm = [0.065]      # design: ESTIMATE (torque/thrust 0.012 m, typical 5 inch propeller)
+time_constant_s = 0.03   # design: ESTIMATE
+
+[flight]
+tilt_max_deg = 45        # src PX4 MPC_TILTMAX_AIR default
+calibrated_airspeed_mps = [2.0, 9.0]   # src H22 section 3.2: range in which the linear drag model was measured

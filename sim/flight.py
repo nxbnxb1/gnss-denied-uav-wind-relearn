@@ -203,7 +203,7 @@ class Truth:
 
     def __init__(self, rng, scale):
         self.k = K_NOM * (1 + rng.uniform(-0.15, 0.15, 2))                 # true drag coefficient over mass
-        self.d2 = np.array([self.k[0] * quad.M, self.k[1] * quad.M, quad.D2[2]])
+        self.d2 = np.array([self.k[0] * quad.M, self.k[1] * quad.M, quad.DRAG[2]])
         self.psi0 = rng.uniform(0, 2 * np.pi)
         self.psi_d = rng.uniform(0, 2 * np.pi)
         self.sensors = Sensors(np.random.default_rng(rng.integers(2 ** 31)), scale)

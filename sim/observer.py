@@ -6,7 +6,7 @@ Method: Gauss-Newton with a Gaussian prior (classical nonlinear least squares; n
 """
 import numpy as np
 
-from .nav import K_NOM
+from .nav import DP, K_NOM
 
 PRIOR_MEAN = np.array([0, 0, K_NOM[0], K_NOM[1], 0, 0])
 PRIOR_SIG = np.array([5.0, 5.0, 0.3 * K_NOM[0], 0.3 * K_NOM[1], 0.3, 0.3])
@@ -17,13 +17,14 @@ def _model(theta, v, Rt2):
     u = np.einsum("nij,nj->ni", Rt2, v - theta[:2])
     un = np.linalg.norm(u, axis=1) + 1e-9
     k = theta[2:4]
-    h = -k * un[:, None] * u[:, :2] + theta[4:6]
+    g = un ** (DP - 1)
+    h = -k * g[:, None] * u[:, :2] + theta[4:6]
     eye = np.zeros((2, 3)); eye[0, 0] = eye[1, 1] = 1.0
-    dh_du = -k[None, :, None] * (un[:, None, None] * eye + u[:, :2, None] * u[:, None, :] / un[:, None, None])  # n,2,3
+    dh_du = -k[None, :, None] * (g[:, None, None] * eye + (DP - 1) * (un ** (DP - 3))[:, None, None] * u[:, :2, None] * u[:, None, :])  # n,2,3
     J = np.zeros((len(v), 2, 6))
     J[:, :, :2] = -np.einsum("nij,njk->nik", dh_du, Rt2)
-    J[:, 0, 2] = -un * u[:, 0]
-    J[:, 1, 3] = -un * u[:, 1]
+    J[:, 0, 2] = -g * u[:, 0]
+    J[:, 1, 3] = -g * u[:, 1]
     J[:, 0, 4] = J[:, 1, 5] = 1.0
     return h, J, u
 
