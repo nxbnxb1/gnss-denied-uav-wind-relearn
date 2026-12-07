@@ -22,6 +22,8 @@ COMPARE = [("S4", "S0", "PROPOSED (turn back, pattern, AI) vs straight on"),
            ("S0t", "S0", "alternative tuning vs default tuning, straight on"),
            ("S1t", "S1", "alternative tuning vs default tuning, after pattern"),
            ("S4", "S1", "baseline filter + AI vs baseline filter"),
+           ("S1r", "S0", "pattern + real-time filter vs BASELINE (old filter, straight on)"), ("S0r", "S0", "real-time filter vs old filter, both straight on"),
+           ("S1r", "S0r", "pattern vs straight on, both with the real-time filter"), ("S1r", "S1", "real-time filter vs old filter, both after the pattern"),
            ("S1+w", "S1", "ORACLE true wind in blind flight vs baseline"), ("S1+w", "S0+w", "pattern vs straight on when BOTH know the true wind (what the pattern adds besides the wind)"), ("S4", "S2", "AI vs classical batch observer"), ("S2", "S1", "classical batch observer vs baseline filter"),
            ("S5", "S4", "oracle vs AI (head-room left)")]
 ABL = [("S4-hand", "S1", "AI at hand-over only vs baseline"), ("S4-blind", "S1", "AI in blind flight only vs baseline"),
@@ -147,7 +149,7 @@ if __name__ == "__main__":
     for key, name in (("L100", "W = 100 m"), ("L200", "W = 200 m")):
         P(f"## 2. Blind distance, {name}\n")
         P("| Method | Median [m] | 25 % | 75 % | Flights | Median wind error at the boundary [m/s] | k error | accel-bias error [m/s²] | tilt error [deg] | heading error [deg] |\n|---|---|---|---|---|---|---|---|---|---|")
-        for m in ["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"]:
+        for m in ["S0", "S1", "S0r", "S1r", "S0a", "S4", "S0t", "S1t", "S2", "S0+w", "S1+w", "S5"]:
             v = np.array([float(r[key]) for r in rows if r["method"] == m])
             if len(v):
                 e = [np.median([float(r[k]) for r in rows if r["method"] == m]) for k in ("err_w", "err_k", "err_b", "err_tilt", "err_yaw")]
@@ -165,7 +167,7 @@ if __name__ == "__main__":
     if any(r.get("ea30") for r in rows):
         P("## 2a. Diagnostics: position error grown since the boundary (median of the absolute value [m]; along / across the track)\n")
         P("| Method | velocity error at the boundary [m/s] | 10 s | 30 s | 60 s | flights |\n|---|---|---|---|---|---|")
-        for m in ["S0", "S1", "S0+w", "S1+w"]:
+        for m in ["S0", "S1", "S0r", "S1r", "S0+w", "S1+w"]:
             sub = [r for r in rows if r["method"] == m]
             if sub:
                 cells = []
@@ -173,13 +175,17 @@ if __name__ == "__main__":
                     v = np.abs([[float(r[f"ea{T_e}"]), float(r[f"ec{T_e}"])] for r in sub if r.get(f"ea{T_e}")])
                     cells.append(f"{np.median(v[:, 0]):.1f} / {np.median(v[:, 1]):.1f}" if len(v) else "–")
                 P(f"| {m} | {np.median([float(r['err_v']) for r in sub]):.2f} | " + " | ".join(cells) + f" | {len(sub)} |")
+        if any(r.get("q_wind") for r in rows):
+            P("\nWind process noise used in blind flight [m/s/sqrt(s)], median: " + ", ".join(
+                f"{m} {np.median([float(r['q_wind']) for r in rows if r['method'] == m and r.get('q_wind')]):.3f}"
+                for m in ("S0", "S1", "S0r", "S1r") if any(r["method"] == m for r in rows)) + ".")
         P("")
     if any(r.get("dwt_a60") for r in rows):
         P("## 2a'. Diagnostics: reaction to a change of the wind in blind flight (first 5 s vs the 5 s before 30 s / 60 s)\n")
         P("Slope of a least-squares line over flights, along / across the track. 1 = follows the wind change fully, 0 = not at all. "
           "Tilt: degrees of thrust tilt per m/s of wind change.\n")
         P("| Method | time | median wind change [m/s] | wind estimate follows the wind | true velocity follows the wind (0 = track held) | velocity estimate follows the wind | tilt per m/s of wind change [deg] | flights |\n|---|---|---|---|---|---|---|---|")
-        for m in ["S0", "S1", "S0+w", "S1+w"]:
+        for m in ["S0", "S1", "S0r", "S1r", "S0+w", "S1+w"]:
             for T_e in (30, 60):
                 sub = [r for r in rows if r["method"] == m and r.get(f"dwt_a{T_e}")]
                 if len(sub) > 10:
@@ -213,12 +219,12 @@ if __name__ == "__main__":
     for fac in ("pattern", "N_C", "V_D", "wind_set"):
         levels = sorted({r[fac] for r in rows})
         P(f"| Method | " + " | ".join(f"{fac}={l}" for l in levels) + " |\n|" + "---|" * (len(levels) + 1))
-        for m in ["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"]:
+        for m in ["S0", "S1", "S0r", "S1r", "S0a", "S4", "S0t", "S1t", "S2", "S0+w", "S1+w", "S5"]:
             P(f"| {m} | " + " | ".join(f"{np.median([float(r['L100']) for r in rows if r['method'] == m and r[fac] == l] or [np.nan]):.0f}" for l in levels) + " |")
         P("")
     P("Wind speed class (mean wind during the pattern):\n")
     P("| Method | < 3 m/s | 3–6 m/s | ≥ 6 m/s |\n|---|---|---|---|")
-    for m in ["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w", "S5"]:
+    for m in ["S0", "S1", "S0r", "S1r", "S0a", "S4", "S0t", "S1t", "S2", "S0+w", "S1+w", "S5"]:
         cells = []
         for lo, hi in ((0, 3), (3, 6), (6, 99)):
             v = [float(r["L100"]) for r in rows if r["method"] == m and lo <= float(r["wind_speed"]) < hi]

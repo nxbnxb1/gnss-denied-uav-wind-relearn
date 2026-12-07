@@ -46,6 +46,33 @@ HOVER_PERIOD = 54.0          # s, one full turn of the nose while hovering (Hatt
 AI_PERIOD = 2.0              # s, the AI module reports once per 2 s in blind flight
 AI_CORR = 10.0               # successive AI reports share most of their data: variance x (20 s / 2 s) when fused
 ALT_TUNING = (0.2, 0.5 ** 2)  # wind process noise and drag measurement variance of the alternative baseline tuning
+# "real-time" filter (methods S0r, S1r; own design): same filter, but (1) the process noise of attitude and velocity is
+# set from the noise of the IMU fitted (config [imu]) times a margin instead of the EK3 defaults, and (2) the wind
+# process noise is learnt in flight, while GNSS is there, from how fast the wind estimate changed
+RT_MARGIN = 2.0              # design: margin on the IMU noise
+RT_LAG = 100                 # 5 Hz samples = 20 s: lag at which the change of the wind estimate is measured (design)
+RT_Q_RANGE = (0.5, 5.0)      # design: learnt wind process noise is kept within this range times the EK3 default
+
+
+def _rt_filter(pg, vg, R0, scale):
+    from . import nav
+    e, i = EKF(pg, vg, R0, scale), quad.CFG["imu"]
+    e.Q = e.Q.copy()
+    e.Q[0:3] = (RT_MARGIN * i["gyro_noise_dps_rtHz"] * np.pi / 180) ** 2                  # rad^2/s
+    e.Q[3:6] = (RT_MARGIN * i["acc_sample_noise_mps2"] * np.sqrt(2 * DT)) ** 2    # (m/s)^2/s, one sample per 2 DT
+    return e
+
+
+def learnt_wind_noise(w_hist):
+    """Wind process noise [m/s/sqrt(s)] from the wind estimates logged at 5 Hz while GNSS was there."""
+    from . import nav
+    w = np.asarray(w_hist)
+    if len(w) <= 2 * RT_LAG:
+        return nav.Q_WIND
+    q = np.sqrt(np.mean((w[RT_LAG:] - w[:-RT_LAG]) ** 2) / (RT_LAG / 5.0))
+    return float(np.clip(q, RT_Q_RANGE[0] * nav.Q_WIND, RT_Q_RANGE[1] * nav.Q_WIND))
+
+
 K_SIGMA = 0.15 / np.sqrt(3)  # relative 1-sigma of the drag coefficient (uniform +-15 %), used when the AI reports k
 
 
@@ -230,7 +257,8 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
     p_ref, v_ref, a_ref, psi_ref = ref
     q, c, sensors = st["q"], st["c"], st["sensors"]
     main = st["ekf"]
-    filters = [f for f in (st["ekf"], st["alt"]) if f is not None]
+    filters = [f for f in (st["ekf"], st["alt"], st.get("rt")) if f is not None]
+    W_h = []
     c.hold_xy = p_ref is not None
     p0 = q.p[:2].copy()
     p_sp, v_sp, a_sp = np.array([0, 0, -ALT]), np.zeros(3), np.zeros(3)
@@ -288,6 +316,8 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
                     elif rec is not None:
                         S_v.append((vg[:2] + vg_prev[:2]) / 2); S_R.append(R_mid); S_a.append(a_win / n_win)
                         rec.close(R_mid, vg[:2])
+                    if rec is not None and st.get("rt") is not None:
+                        W_h.append(st["rt"].x[IW].copy())
                     vg_prev = vg
                 a_win[:] = 0; n_win = 0
     else:
@@ -296,11 +326,11 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
             raise RuntimeError("the vehicle did not reach the boundary")
     if rec is not None:
         st.update(obs_in=(np.array(S_v), np.array(S_R), np.array(S_a)), sat_frac=float(n_sat / (k + 1)), rec=rec,
-                  n_gnss=len(rec.rows), k_rec=k_first)
+                  n_gnss=len(rec.rows), k_rec=k_first, w_hist=W_h)
     return k + 1
 
 
-def lead_in(truth, wind, scale, T_lead=T_LEAD, with_alt=False):
+def lead_in(truth, wind, scale, T_lead=T_LEAD, with_alt=False, with_rt=False):
     """Normal mission before anything else: straight flight with GNSS up to the boundary at V_LEAD, ending at wind
     time T_LEAD_END. It depends only on the wind case, so it is flown ONCE per wind case; every pattern, cycle
     count, entry speed and method starts from a copy of its end state (vehicle, sensors, filter)."""
@@ -312,6 +342,8 @@ def lead_in(truth, wind, scale, T_lead=T_LEAD, with_alt=False):
     st = {"q": q, "c": quad.Controller(hold_xy=False), "sensors": sensors, "ekf": EKF(pg, vg, R0, scale),
           "alt": None, "vg": vg,
           "t": T_LEAD_END - T_lead}
+    if with_rt:
+        st["rt"] = _rt_filter(pg, vg, R0, scale)
     if with_alt:
         st["alt"] = EKF(pg, vg, R0, scale)
         st["alt"].q_wind, st["alt"].r_drag = ALT_TUNING
@@ -430,6 +462,7 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
 def configure(method, state, obs, truth, wind, models):
     """Build the filter each method starts the blind leg with. Returns (ekf, AI module used in blind flight or None).
     S0, S1  baseline filter as it is
+    S0r, S1r  "real-time" filter: process noise from the IMU fitted, wind process noise learnt in flight (straight on / pattern)
     S0t, S1t  baseline filter with the alternative tuning (larger wind process noise and drag measurement noise)
     S2      batch observer (classical competitor, not part of the proposed system)
     S4      baseline filter + AI module: AI report fused at hand-over and every 2 s in blind flight
@@ -438,8 +471,11 @@ def configure(method, state, obs, truth, wind, models):
     S4-1h   one head instead of 9 wind bands    S4-noins  AI without the integrated-accelerometer channels
     S1+w, S1+kb, S5  ORACLE: true wind / true drag coefficient and sensor biases / both.
     S0+w    ORACLE: true wind on the vehicle that never turns back (diagnostic: what is left when the wind is known)."""
-    e = state[{"S0t": "alt", "S1t": "alt"}.get(method, "ekf")].copy()
+    e = state[{"S0t": "alt", "S1t": "alt", "S0r": "rt", "S1r": "rt"}.get(method, "ekf")].copy()
     e.t = state["t_h"]                                                     # filter clock = wind time from here on
+    if method in ("S0r", "S1r"):
+        e.q_wind = learnt_wind_noise(state["w_hist"])
+        return e, None
     if method in ("S0", "S1", "S0t", "S1t"):
         return e, None
     if method == "S2":
@@ -479,7 +515,8 @@ def run_case(specs, measured=None, models=None):
     wind = Wind(series)
     truth = Truth(rng, scale)
     lead = lead_in(truth, wind, scale,
-                   with_alt=any("S1t" in sp["methods"] or "S0t" in sp["methods"] for sp in specs))
+                   with_alt=any("S1t" in sp["methods"] or "S0t" in sp["methods"] for sp in specs),
+                   with_rt=any("S1r" in sp["methods"] or "S0r" in sp["methods"] for sp in specs))
     rows = []
     for spec in specs:
         rows += _one_flight(spec, case, info, series, wind, truth, lead, models)
@@ -521,7 +558,7 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
                    err_w=float(np.linalg.norm(est[IW] - w_h)),
                    err_k=float(np.abs(est[IK] / truth.k - 1).mean()),
                    err_b=float(np.linalg.norm(est[IBM] - truth.sensors.ba[:2])),
-                   err_tilt=tilt, err_yaw=yaw, err_v=float(np.linalg.norm(ev)))
+                   err_tilt=tilt, err_yaw=yaw, err_v=float(np.linalg.norm(ev)), q_wind=float(ekf.q_wind))
         d_ = np.array([np.cos(truth.psi_d), np.sin(truth.psi_d)])
         for T_e in (10, 30, 60):                                           # position error grown since the boundary: along, across
             if T_e in early:
@@ -536,7 +573,7 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
             row[f"L{W}"], row[f"t{W}"], row[f"cens{W}"] = L, tb, cens
         rows.append(row)
 
-    straight = [m for m in methods if m in ("S0", "S0t", "S0a", "S0+w")]                  # never turn back: straight on to the boundary
+    straight = [m for m in methods if m in ("S0", "S0t", "S0a", "S0+w", "S0r")]                  # never turn back: straight on to the boundary
     if straight:
         st0 = straight_arm(spec["V_D"], truth, wind, copy.deepcopy(lead), state["n_steps"], state["k_rec"])
         for m in straight:
