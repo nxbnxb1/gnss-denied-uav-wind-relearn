@@ -493,7 +493,8 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
         est = ekf.x.copy()
         tilt, yaw = att_error(ekf.R, state["q"].R)
         res = blind_leg(state, ekf, wind, spec["V_D"], truth.psi_d, model)
-        row = dict(base, method=method, sat_frac=state["sat_frac"],
+        row = dict(base, method=method, sat_frac=state["sat_frac"], t_blind=round(state["t_h"], 2),   # wind time at which this arm goes blind
+                  
                    err_w=float(np.linalg.norm(est[IW] - w_h)),
                    err_k=float(np.abs(est[IK] / truth.k - 1).mean()),
                    err_b=float(np.linalg.norm(est[IBM] - truth.sensors.ba[:2])),

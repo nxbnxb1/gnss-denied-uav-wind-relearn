@@ -28,10 +28,11 @@ GRIDS = {
     "small": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0],
                   dryden=([2.0, 5.0, 8.0], 15), measured=("dev", 8),
                   ablation=dict(patterns=["sweep"], N_C=[3], V_D=[5.0, 8.0])),
-    # same design without the AI module: answers "pattern vs straight on" for the navigation filter alone
-    "noai": dict(patterns=["sweep", "circle"], N_C=[1, 3], V_D=[5.0, 8.0, 11.0], scale=[1.0],
-                 dryden=([2.0, 5.0, 8.0], 15), measured=("dev", 8),
-                 base=["S0", "S1", "S0t", "S1t", "S2", "S1+w", "S1+kb", "S5"]),
+    # without the AI module (no training needed): "pattern vs straight on" for the navigation filter alone, on
+    # measured wind only, four starts on every usable day, the five patterns at 2 cycles and 8 m/s
+    "noai": dict(patterns=list(flight.PATTERNS), N_C=[2], V_D=[8.0], scale=[1.0],
+                 dryden=([], 0), id_base=950000, measured=("all", 4),
+                 base=["S0", "S1", "S0t", "S1t", "S2", "S1+w"]),
     # final grid (docs/method): the five patterns, cycle counts and speeds agreed in docs/GRID_PLAN.md section 4,
     # new Dryden cases, every usable measured day. The full oracle S5 runs to the technical time limit, so it is
     # flown only in the component-study cell.

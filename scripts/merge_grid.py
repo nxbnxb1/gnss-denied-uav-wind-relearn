@@ -128,6 +128,10 @@ if __name__ == "__main__":
     multi = [v for k, v in s0.items() if n0[k] > 1]
     P(f"- Placebo / determinism: S0 (no pattern) gave identical results in {sum(len(v) == 1 for v in multi)} of {len(multi)} "
       f"groups of flights that share the wind case, the time before the boundary and the speed.")
+    tb = [len({r["t_blind"] for r in fl.values()}) == 1 for fl in by_flight.values() if all("t_blind" in r and r["t_blind"] for r in fl.values())]
+    if tb:
+        P(f"- Same wind in blind flight: in {sum(tb)} of {len(tb)} flights every method (straight arm and pattern arm) starts "
+          f"its blind leg at the same time of the wind series.")
     worse = tot = 0
     for fl in by_flight.values():
         if "S5" in fl:
