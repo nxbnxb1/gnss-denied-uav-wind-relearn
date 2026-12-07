@@ -174,6 +174,21 @@ if __name__ == "__main__":
                     cells.append(f"{np.median(v[:, 0]):.1f} / {np.median(v[:, 1]):.1f}" if len(v) else "–")
                 P(f"| {m} | {np.median([float(r['err_v']) for r in sub]):.2f} | " + " | ".join(cells) + f" | {len(sub)} |")
         P("")
+    if any(r.get("dwt_a60") for r in rows):
+        P("## 2a'. Diagnostics: reaction to a change of the wind in blind flight (first 5 s vs the 5 s before 30 s / 60 s)\n")
+        P("Slope of a least-squares line over flights, along / across the track. 1 = follows the wind change fully, 0 = not at all. "
+          "Tilt: degrees of thrust tilt per m/s of wind change.\n")
+        P("| Method | time | median wind change [m/s] | wind estimate follows the wind | true velocity follows the wind (0 = track held) | velocity estimate follows the wind | tilt per m/s of wind change [deg] | flights |\n|---|---|---|---|---|---|---|---|")
+        for m in ["S0", "S1", "S0+w", "S1+w"]:
+            for T_e in (30, 60):
+                sub = [r for r in rows if r["method"] == m and r.get(f"dwt_a{T_e}")]
+                if len(sub) > 10:
+                    g = lambda n_, ax: np.array([float(r[f"d{n_}_{ax}{T_e}"]) for r in sub])
+                    sl = lambda n_, ax: float(g(n_, ax) @ g("wt", ax) / (g("wt", ax) @ g("wt", ax)))
+                    P(f"| {m} | {T_e} s | {np.median(np.abs(g('wt', 'a'))):.2f} / {np.median(np.abs(g('wt', 'c'))):.2f} | "
+                      + " | ".join(f"{sl(n_, 'a'):.2f} / {sl(n_, 'c'):.2f}" for n_ in ("we", "vt", "ve"))
+                      + f" | {np.degrees(sl('ti', 'a')):.2f} / {np.degrees(sl('ti', 'c')):.2f} | {len(sub)} |")
+        P("")
     P("## 2b. Which pattern, how many cycles, which speed (paired change of blind distance, W = 100 m; 90 % interval)\n")
     for fac in ("pattern", "N_C", "V_D"):
         levels = sorted({r[fac] for r in rows}, key=lambda s: (len(s), s) if fac != "pattern" else (0, s))

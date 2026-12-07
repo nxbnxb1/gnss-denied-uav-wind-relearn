@@ -360,7 +360,7 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
     c.hold_xy = True
     d = np.array([np.cos(psi_d), np.sin(psi_d)])
     p0_est, p0_true = ekf.x[IP].copy(), q.p[:2].copy()
-    p0_est0 = p0_est.copy()
+    p0_est0, win = p0_est.copy(), np.zeros(10)
     p_sp, v_sp, a_sp = np.array([0, 0, -ALT]), np.array([V_D * d[0], V_D * d[1], 0.0]), np.zeros(3)
     acc = np.zeros(3); gyr = np.zeros(3)
     out = {}
@@ -379,8 +379,15 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
             v_sp[:2] = V_D * d
         p_sp[:2] = p0_est + V_D * (tb - t0b) * d
         f_cmd, _ = c(q, p_sp, v_sp, a_sp, psi_d, DT, nav=(ekf.x[IP], ekf.x[IV]))
-        acc += q.step(f_cmd, wind(t_h + tb), DT)
+        w_now = wind(t_h + tb)
+        acc += q.step(f_cmd, w_now, DT)
         gyr += q.om
+        if early is not None and k < 6000 and k % 3000 >= 2500 or early is not None and k < 500:
+            # diagnostics: 5 s means of true wind, wind estimate, true and estimated velocity, thrust tilt (the control signal)
+            win += np.concatenate([w_now[:2], ekf.x[IW], q.v[:2], ekf.x[IV], -q.R[:2, 2]])
+            if k % 500 == 499:
+                early[f"win{(k + 1) // 100}"] = win / 500
+                win = np.zeros(10)
         if k % 2 == 1:
             a_m, w_m = sensors.accel(acc / 2), sensors.gyro(gyr / 2)
             acc[:] = 0; gyr[:] = 0
@@ -515,8 +522,15 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
                    err_k=float(np.abs(est[IK] / truth.k - 1).mean()),
                    err_b=float(np.linalg.norm(est[IBM] - truth.sensors.ba[:2])),
                    err_tilt=tilt, err_yaw=yaw, err_v=float(np.linalg.norm(ev)))
-        for T_e, (ea, ec) in early.items():                                # position error grown since the boundary: along, across
-            row[f"ea{T_e}"], row[f"ec{T_e}"] = ea, ec
+        d_ = np.array([np.cos(truth.psi_d), np.sin(truth.psi_d)])
+        for T_e in (10, 30, 60):                                           # position error grown since the boundary: along, across
+            if T_e in early:
+                row[f"ea{T_e}"], row[f"ec{T_e}"] = early[T_e]
+        for T_e in (30, 60):                                               # change from the first 5 s of blind flight to the 5 s before T_e
+            if f"win{T_e}" in early and "win5" in early:
+                dw = (early[f"win{T_e}"] - early["win5"]).reshape(5, 2)
+                for name, x in zip(("wt", "we", "vt", "ve", "ti"), dw):    # true wind, wind estimate, true velocity, velocity estimate, tilt
+                    row[f"d{name}_a{T_e}"], row[f"d{name}_c{T_e}"] = float(x @ d_), float(x[1] * d_[0] - x[0] * d_[1])
         for hw, (L, tb, cens) in res.items():
             W = int(2 * hw)
             row[f"L{W}"], row[f"t{W}"], row[f"cens{W}"] = L, tb, cens
