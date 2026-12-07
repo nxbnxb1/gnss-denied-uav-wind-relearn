@@ -3,7 +3,7 @@
 \begin{dexuat}
 Đề xuất gồm \textbf{hai phần tách rời, được kiểm chứng riêng}:
 \begin{enumerate}[leftmargin=1.4em,itemsep=1pt]
-\item \textbf{Quy trình bay}: sau khi bay vào và phát hiện mất GNSS, máy bay quay ra vùng có GNSS, bay ra xa 200--750 m, bay $N_C$ vòng hình để học lại gió, hệ số cản, bias; rồi quay lại đúng đường thẳng nhiệm vụ cũ, lấy đà ít nhất 20~s trên đường đó và bay thẳng vào (mục~\ref{sec:scenario}).
+\item \textbf{Quy trình bay}: sau khi bay vào và phát hiện mất GNSS, máy bay quay ra vùng có GNSS, bay ra xa 200--1300 m, bay $N_C$ vòng hình để học lại gió, hệ số cản, bias; rồi quay lại đúng đường thẳng nhiệm vụ cũ, lấy đà ít nhất 60~s trên đường đó và bay thẳng vào (mục~\ref{sec:scenario}).
 \item \textbf{Mô-đun AI nhỏ} làm ``cảm biến ảo'': đọc nhật ký cảm biến thô, báo cho bộ lọc nền ước lượng gió, hệ số cản, bias gia tốc kế \emph{kèm độ tin cậy}; bộ lọc nền hợp nhất báo cáo đó như một phép đo. AI \textbf{tắt trong bay thường}, chỉ bật sau khi mất GNSS và quay ra.
 \end{enumerate}
 Bộ lọc nền (mục~\ref{sec:filter}) giữ nguyên; đề xuất là phần \emph{mở rộng} đặt lên trên nó.

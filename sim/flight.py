@@ -25,7 +25,7 @@ T_LEAD_END = 630.0           # s, wind time at which the lead-in ends = first bo
 T_LEAD_TRAIN = 60.0          # s, lead-in of the AI training flights (the AI log starts later; long enough for the filter to settle)
 T_DET = 5.0                  # s, blind flight into the denied zone before the loss is acted on (PX4 EKF2_NOAID_TOUT default: 5 s)
 D_OUT_MIN = 200.0            # m, shortest distance flown back out of the denied zone before the pattern starts
-T_APP = 20.0                 # s, shortest straight flight at the entry speed before the second crossing (run-up)
+T_APP = 60.0                 # s, shortest straight flight at the entry speed before the second crossing (run-up)
 MARGIN = 30.0                # m, the pattern and the turn towards the boundary stay at least this far outside
 A_RUN = 1.5                  # m/s^2, speed change
 A_TURN = 2.0                 # m/s^2, centripetal acceleration in turns
@@ -43,6 +43,7 @@ HOVER_PERIOD = 54.0          # s, one full turn of the nose while hovering (Hatt
 AI_PERIOD = 2.0              # s, the AI module reports once per 2 s in blind flight
 AI_CORR = 10.0               # successive AI reports share most of their data: variance x (20 s / 2 s) when fused
 ALT_TUNING = (0.2, 0.5 ** 2)  # wind process noise and drag measurement variance of the alternative baseline tuning
+K_OPEN = 0.3                 # relative 1-sigma given to the drag coefficient when its online estimation is switched on
 K_SIGMA = 0.15 / np.sqrt(3)  # relative 1-sigma of the drag coefficient (uniform +-15 %), used when the AI reports k
 
 
@@ -276,6 +277,12 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
                         f.update_gnss(pg, vg)
                     if rec is None and (k_rec == "gnss" and lost or k_rec not in (None, "gnss") and k >= k_rec):
                         rec, k_first = Recorder(vg), k                     # AI switched on: log starts here
+                        if st.get("aug_on") and st["aug"] is None:
+                            # the filter that estimates the drag coefficient is switched on at the same moment:
+                            # a copy of the baseline filter with the variance of k opened
+                            st["aug"] = main.copy()
+                            st["aug"].P[IK, IK] = np.diag((K_OPEN * st["aug"].x[IK]) ** 2)
+                            filters.append(st["aug"])
                     elif rec is not None:
                         S_v.append((vg[:2] + vg_prev[:2]) / 2); S_R.append(R_mid); S_a.append(a_win / n_win)
                         rec.close(R_mid, vg[:2])
@@ -301,7 +308,7 @@ def lead_in(truth, wind, scale, with_aug=False, T_lead=T_LEAD, with_alt=False):
     pg, vg = sensors.gnss(q.p, q.v)
     R0 = sensors.initial_attitude(q.R)
     st = {"q": q, "c": quad.Controller(hold_xy=False), "sensors": sensors, "ekf": EKF(pg, vg, R0, scale),
-          "aug": EKF(pg, vg, R0, scale, k_sigma_rel=0.3) if with_aug else None, "alt": None, "vg": vg,
+          "aug": None, "aug_on": with_aug, "alt": None, "vg": vg,
           "t": T_LEAD_END - T_lead}
     if with_alt:
         st["alt"] = EKF(pg, vg, R0, scale)
@@ -341,7 +348,7 @@ def ai_input(state, rec):
     return log[n - keep:], keep / ai_mod.FS
 
 
-def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND, stop=True, turn=None):
+def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND, stop=True, turn=None, trace=None):
     """Fly straight without GNSS, steering on the filter's own position. Returns distances and times at which the
     true position error first exceeds each half corridor width (censored at T_BLIND).
     model: AI module that keeps reporting the wind from the sensor log; rec: Recorder to continue (a copy is made
@@ -392,6 +399,10 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
                 ekf.update_mag(sensors.mag(q.R))
                 e = ekf.x[IP] - q.p[:2]
                 err = np.sqrt(e @ e)
+                if trace is not None and k % 500 == 499:                   # diagnostics only: errors in the track frame
+                    n_ = np.array([-d[1], d[0]])
+                    ev, ew = ekf.x[IV] - q.v[:2], ekf.x[IW] - wind(t_h + tb)[:2]
+                    trace.append((tb + DT, e @ d, e @ n_, ev @ d, ev @ n_, ew @ d, ew @ n_, *att_error(ekf.R, q.R)))
                 for hw in HALF_W:
                     if hw not in out and err > hw:
                         out[hw] = (float((q.p[:2] - p0_true) @ d), tb, 0)

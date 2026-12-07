@@ -84,17 +84,17 @@ GNSS có hay mất được quyết định \textbf{theo vị trí thật} của
 \item \textbf{Bay vào rồi mới biết mất}: máy bay vượt ranh giới, GNSS mất, nhưng nó vẫn bay thẳng tiếp $T_\text{det}=5$ s rồi mới phản ứng. \Std{} 5 s là thời gian chờ mặc định của PX4 trước khi coi là mất nguồn định vị (\texttt{EKF2\_NOAID\_TOUT}) \cite{px4}. Trong lúc này và lúc quay đầu, máy bay \emph{bay mù}, lái theo vị trí của bộ lọc.
 \item \textbf{Quay đầu, bay ra} \Prop{}: quay $180^\circ$ và bay ngược lại. Khi vị trí thật ra khỏi ranh giới thì GNSS có lại; \textbf{mô-đun AI được bật từ thời điểm này}. Máy bay bay tiếp ra xa tới khoảng cách $D_\text{out}$ tính từ ranh giới.
 \item \textbf{Bay hình} \Prop{}: $N_C\in\{1,2,4\}$ vòng hoàn chỉnh của một trong năm hình (mục~\ref{sec:pattern}). Độ dài tính theo \emph{số vòng hoàn thành}, không theo giây.
-\item \textbf{Về đường cũ và lấy đà} \Own{}: nhiệm vụ của máy bay là một đường thẳng, nên sau khi bay hình nó \textbf{quay lại đúng đường thẳng nhiệm vụ ban đầu}, tăng tốc cho tới khi \textbf{đạt đủ tốc độ vào} $V_D$ của ca đó (mức cao nhất trong lưới là 14 m/s, sát tốc độ tối đa 14{,}7 m/s của khung máy), rồi giữ tốc độ đó bay thẳng trên đường cũ \emph{ít nhất} $T_\text{app}=20$ s trước khi cắt ranh giới lần hai, tại đúng điểm đã cắt lần đầu (lệch dưới 0{,}3 m trong quỹ đạo tham chiếu). Bám đường bằng luật ``nhìn trước'' với khoảng nhìn trước $\max(40~\text{m},\,4V_D)$.
+\item \textbf{Về đường cũ và lấy đà} \Own{}: nhiệm vụ của máy bay là một đường thẳng, nên sau khi bay hình nó \textbf{quay lại đúng đường thẳng nhiệm vụ ban đầu}, tăng tốc cho tới khi \textbf{đạt đủ tốc độ vào} $V_D$ của ca đó (mức cao nhất trong lưới là 14 m/s, sát tốc độ tối đa 14{,}7 m/s của khung máy), rồi giữ tốc độ đó bay thẳng trên đường cũ \emph{ít nhất} $T_\text{app}=60$ s trước khi cắt ranh giới lần hai, tại đúng điểm đã cắt lần đầu (lệch dưới 0{,}3 m trong quỹ đạo tham chiếu). Bám đường bằng luật ``nhìn trước'' với khoảng nhìn trước $\max(40~\text{m},\,4V_D)$.
 \item \textbf{Bay mù} \Own{}: bay thẳng theo $\psi_d$ ở tốc độ $V_D$, độ cao 50 m, \textbf{không rẽ}. Còn gia tốc kế, con quay, la bàn, khí áp kế.
 \end{enumerate}
 
-\textbf{Bay ra bao xa?} \Own{} $D_\text{out}$ là khoảng cách nhỏ nhất (bắt đầu từ 200 m, tăng từng 50 m) sao cho: (i) toàn bộ hình bay và đoạn vòng lại nằm ngoài ranh giới ít nhất 30 m; (ii) máy bay kịp về lại đường cũ và còn đủ 20 s bay thẳng lấy đà trên đó. Kết quả: $D_\text{out}$ = 200--750 m tùy hình và tốc độ (lớn nhất với \texttt{sweep} ở 14 m/s). Thời gian từ lần cắt ranh giới thứ nhất đến lần thứ hai: 115--646 s.
+\textbf{Bay ra bao xa?} \Own{} $D_\text{out}$ là khoảng cách nhỏ nhất (bắt đầu từ 200 m, tăng từng 50 m) sao cho: (i) toàn bộ hình bay và đoạn vòng lại nằm ngoài ranh giới ít nhất 30 m; (ii) máy bay kịp về lại đường cũ và còn đủ 60 s bay thẳng lấy đà trên đó. Kết quả: $D_\text{out}$ = 200--1300 m tùy hình và tốc độ (lớn nhất với \texttt{sweep} ở 14 m/s). Thời gian từ lần cắt ranh giới thứ nhất đến lần thứ hai: tới khoảng 710 s. Lý do chọn 60 s thay cho 20 s ban đầu: xem ``Chẩn đoán ở mục~\ref{sec:status}.
 
 \begin{center}\begin{tabular}{@{}lll@{}}
 \toprule Tham số kịch bản (tên trong mã) & Giá trị & Nhãn\\\midrule
 Thời gian bay vào trước khi phản ứng (\texttt{T\_DET}) & 5 s & \Std{} PX4 \texttt{EKF2\_NOAID\_TOUT} \cite{px4}\\
 Khoảng bay ra tối thiểu (\texttt{D\_OUT\_MIN}) & 200 m & \Own\\
-Bay thẳng lấy đà tối thiểu (\texttt{T\_APP}) & 20 s & \Own\\
+Bay thẳng lấy đà tối thiểu (\texttt{T\_APP}) & 60 s & \Own\\
 Khoảng hở tới ranh giới khi bay hình (\texttt{MARGIN}) & 30 m & \Own\\
 Gia tốc hướng tâm khi rẽ (\texttt{A\_TURN}) & 2 m/s$^2$ & \Own\\
 Đổi tốc độ (\texttt{A\_RUN}) & 1{,}5 m/s$^2$ & \Own\\

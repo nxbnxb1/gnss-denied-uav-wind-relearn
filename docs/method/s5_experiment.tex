@@ -7,7 +7,7 @@ S0 & Không quay ra: bay thẳng, bộ lọc nền (cắt ranh giới cùng th�
 S1 & Quay ra, bay hình, vào lại; bộ lọc nền & kiểm phần đề xuất 1\\
 \textbf{S4} & Quay ra, bay hình, vào lại; bộ lọc nền + AI & \textbf{phương án đề xuất đầy đủ}\\
 S0a & Bay thẳng vào, bộ lọc nền + AI (AI bật trước ranh giới, không bay hình) & tách công của AI khỏi công của hình bay\\
-S0k, S1k & Như S0, S1 nhưng bộ lọc tự ước lượng thêm hệ số cản $k$ trong lúc bay ($\sigma$ ban đầu 30\,\%, \Own). Kỹ thuật thêm tham số vào trạng thái bộ lọc là \Std{}, đã dùng cho hệ số cản quadrotor trong \cite{shastry2021,shastry2023,leishman2014}; PX4 không làm việc này \cite{px4} & có cần AI để học $k$ không; đối thủ trực tiếp của AI\\
+S0k, S1k & Như S0, S1 nhưng bộ lọc tự ước lượng thêm hệ số cản $k$ từ lúc có lại GNSS sau khi quay ra, tức cùng lúc bật AI ($\sigma$ lúc bật 30\,\%, \Own; nhánh bay thẳng bật ở đúng thời điểm đó). Kỹ thuật thêm tham số vào trạng thái bộ lọc là \Std{}, đã dùng cho hệ số cản quadrotor trong \cite{shastry2021,shastry2023,leishman2014}; PX4 không làm việc này \cite{px4} & có cần AI để học $k$ không; đối thủ trực tiếp của AI\\
 S0t, S1t & Như S0, S1 với bộ chỉnh thay thế & độ nhạy theo cách chỉnh bộ lọc\\
 S2 & Bay hình; ước lượng gió, $k$, bias bằng bình phương tối thiểu phi tuyến Gauss--Newton trên cả đoạn bay hình rồi nạp vào bộ lọc & đối thủ cổ điển (phương pháp \Std{}, kiểu \cite{hattenberger2022})\\
 S1+w & Bay hình; bộ lọc được cho biết \emph{gió thật} suốt chặng mù & trần lý thuyết của ``biết gió''\\
@@ -31,7 +31,7 @@ Mục tiêu: khi báo ``A hơn B x\,\%'', khác biệt đó \emph{chỉ} do th�
 1 & \textbf{Cùng số ngẫu nhiên}: mọi phương án của một chuyến bay tách ra từ \emph{bản sao} của cùng một trạng thái: cùng đoạn gió, cùng máy bay, cùng bias, cùng chuỗi nhiễu cảm biến (kỹ thuật \Std{} ``common random numbers'' \cite{law2015}) & ``A gặp gió dễ hơn B''\\
 2 & \textbf{Chạy đà dùng chung}: mỗi điều kiện gió bay 5000 m một lần; mọi nhánh bắt đầu từ bản sao trạng thái cuối & ``bộ lọc của A khởi động may hơn''\\
 3 & \textbf{Cùng thời điểm cắt ranh giới}: nhánh bay thẳng bay thêm đúng bằng thời gian nhánh quay ra cần (115--646 s) & ``A vào lúc gió khác B''\\
-4 & \textbf{Cùng điều kiện vào}: mọi nhánh cắt ranh giới khi đang bay thẳng đúng hướng $\psi_d$, đúng tốc độ $V_D$, trên đúng đường nhiệm vụ cũ, sau ít nhất 20 s bay thẳng có GNSS & ``B vào khi đang rẽ nên thiệt''\\
+4 & \textbf{Cùng điều kiện vào}: mọi nhánh cắt ranh giới khi đang bay thẳng đúng hướng $\psi_d$, đúng tốc độ $V_D$, trên đúng đường nhiệm vụ cũ, sau ít nhất 60 s bay thẳng có GNSS & ``B vào khi đang rẽ nên thiệt''\\
 5 & \textbf{Thay đổi từng thứ một}: S1 so S0 chỉ khác hình bay; S4 so S1 chỉ khác AI; S0a so S0 chỉ khác AI; mỗi biến thể S4-x chỉ khác S4 một thành phần & không biết công thuộc về phần nào\\
 6 & \textbf{AI không thấy đáp án}: đầu vào chỉ có số đo cảm biến; gió thật chỉ là nhãn huấn luyện & rò rỉ thông tin\\
 7 & \textbf{Thi đề lạ}: huấn luyện chỉ trên Dryden với hạt giống riêng (nhóm 977); lưới cuối dùng các ca Dryden chưa từng bay (mã từ 300000) và gió đo thật & AI ``thuộc đề''\\

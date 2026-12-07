@@ -201,7 +201,7 @@ Full description with sources: [method/method.pdf](method/method.pdf). Summary o
 - **Scenario.** The lead-in ends at the boundary. The vehicle crosses it, flies blind for 5 s before it reacts
   (PX4 `EKF2_NOAID_TOUT` default), turns back, flies out of the denied zone (GNSS returns by true position; the AI
   module is switched on there), continues to a distance D_out (the smallest that keeps the pattern
-  30 m outside and leaves 20 s of straight run-up on the track), flies the pattern, turns to the entry course and crosses the
+  30 m outside and leaves 60 s of straight run-up on the track), flies the pattern, turns to the entry course and crosses the
   boundary again flying straight at the entry speed. The straight arm (S0, S0t, S0a) keeps GNSS and flies straight
   for exactly the same time, so both arms start their blind leg at the same wind time.
 - **Patterns** (section 4 of this plan): circle, figure-eight, out-and-back on two perpendicular lines, hover and
@@ -222,3 +222,5 @@ Full description with sources: [method/method.pdf](method/method.pdf). Summary o
 - Public repository: free with unlimited minutes on standard runners, and the runners have 4 cores instead of 2 (twice as fast).
 - So the repository must be made public before the final grid, or the grid must run on another machine.
 - Keep runs short: split into batches and avoid pointless re-runs.
+
+- 2026-12-07 diagnosis (single flights, sweep, 2 cycles, 8 m/s): (1) with standard Dryden gusts every method that enters with one wind value leaves the 100 m corridor after 70-180 s, even with the true mean wind and the true drag coefficient, so the methods cannot be told apart there; (2) the 20 s run-up was too short compared with the hundreds of seconds of steady flight of the straight arm, `T_APP` is now 60 s (D_out 200-1300 m, at most about 710 s between the crossings); (3) the filter that estimates the drag coefficient is now switched on at the first GNSS fix after the outage (same step in the straight arm) instead of at take-off. The `check` grid has a low-gust case (intensity 0.1) next to the standard one.
