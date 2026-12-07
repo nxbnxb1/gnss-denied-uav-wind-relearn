@@ -350,7 +350,7 @@ def ai_input(state, rec):
     return log[n - keep:], keep / ai_mod.FS
 
 
-def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND, stop=True, turn=None, trace=None):
+def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND, stop=True, turn=None, trace=None, early=None):
     """Fly straight without GNSS, steering on the filter's own position. Returns distances and times at which the
     true position error first exceeds each half corridor width (censored at T_BLIND).
     model: AI module that keeps reporting the wind from the sensor log; rec: Recorder to continue (a copy is made
@@ -360,6 +360,7 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
     c.hold_xy = True
     d = np.array([np.cos(psi_d), np.sin(psi_d)])
     p0_est, p0_true = ekf.x[IP].copy(), q.p[:2].copy()
+    p0_est0 = p0_est.copy()
     p_sp, v_sp, a_sp = np.array([0, 0, -ALT]), np.array([V_D * d[0], V_D * d[1], 0.0]), np.zeros(3)
     acc = np.zeros(3); gyr = np.zeros(3)
     out = {}
@@ -405,6 +406,9 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
                     n_ = np.array([-d[1], d[0]])
                     ev, ew = ekf.x[IV] - q.v[:2], ekf.x[IW] - wind(t_h + tb)[:2]
                     trace.append((tb + DT, e @ d, e @ n_, ev @ d, ev @ n_, ew @ d, ew @ n_, *att_error(ekf.R, q.R)))
+                if early is not None and (k + 1) in (1000, 3000, 6000):   # diagnostics: error growth since the boundary
+                    de = e - (p0_est0 - p0_true)
+                    early[(k + 1) // 100] = (float(de @ d), float(de[1] * d[0] - de[0] * d[1]))
                 for hw in HALF_W:
                     if hw not in out and err > hw:
                         out[hw] = (float((q.p[:2] - p0_true) @ d), tb, 0)
@@ -425,7 +429,8 @@ def configure(method, state, obs, truth, wind, models):
     S0a     the same AI on the vehicle that never turns back (no pattern): comparison arm, the AI is on before the boundary
     S4-hand AI at hand-over only    S4-blind AI in blind flight only    S4-rep AI report overwrites the filter states
     S4-1h   one head instead of 9 wind bands    S4-noins  AI without the integrated-accelerometer channels
-    S1+w, S1+kb, S5  ORACLE: true wind / true drag coefficient and sensor biases / both."""
+    S1+w, S1+kb, S5  ORACLE: true wind / true drag coefficient and sensor biases / both.
+    S0+w    ORACLE: true wind on the vehicle that never turns back (diagnostic: what is left when the wind is known)."""
     e = state[{"S0t": "alt", "S1t": "alt"}.get(method, "ekf")].copy()
     e.t = state["t_h"]                                                     # filter clock = wind time from here on
     if method in ("S0", "S1", "S0t", "S1t"):
@@ -449,7 +454,7 @@ def configure(method, state, obs, truth, wind, models):
         e.fix(IBA, truth.sensors.ba)
         e.fix(IBG, truth.sensors.bg)
         e.fix(IMAG, truth.sensors.bmag)
-    if method in ("S5", "S1+w"):
+    if method in ("S5", "S1+w", "S0+w"):
         e.wind_truth = wind                                                # ORACLE: true wind at every step
     return e, None
 
@@ -501,19 +506,23 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
         ekf, model = configure(method, state, obs, truth, wind, models)
         est = ekf.x.copy()
         tilt, yaw = att_error(ekf.R, state["q"].R)
-        res = blind_leg(state, ekf, wind, spec["V_D"], truth.psi_d, model)
+        early = {}
+        ev = est[IV] - state["q"].v[:2]
+        res = blind_leg(state, ekf, wind, spec["V_D"], truth.psi_d, model, early=early)
         row = dict(base, method=method, sat_frac=state["sat_frac"], t_blind=round(state["t_h"], 2),   # wind time at which this arm goes blind
                   
                    err_w=float(np.linalg.norm(est[IW] - w_h)),
                    err_k=float(np.abs(est[IK] / truth.k - 1).mean()),
                    err_b=float(np.linalg.norm(est[IBM] - truth.sensors.ba[:2])),
-                   err_tilt=tilt, err_yaw=yaw)
+                   err_tilt=tilt, err_yaw=yaw, err_v=float(np.linalg.norm(ev)))
+        for T_e, (ea, ec) in early.items():                                # position error grown since the boundary: along, across
+            row[f"ea{T_e}"], row[f"ec{T_e}"] = ea, ec
         for hw, (L, tb, cens) in res.items():
             W = int(2 * hw)
             row[f"L{W}"], row[f"t{W}"], row[f"cens{W}"] = L, tb, cens
         rows.append(row)
 
-    straight = [m for m in methods if m in ("S0", "S0t", "S0a")]                  # never turn back: straight on to the boundary
+    straight = [m for m in methods if m in ("S0", "S0t", "S0a", "S0+w")]                  # never turn back: straight on to the boundary
     if straight:
         st0 = straight_arm(spec["V_D"], truth, wind, copy.deepcopy(lead), state["n_steps"], state["k_rec"])
         for m in straight:

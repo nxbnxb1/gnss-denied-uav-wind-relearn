@@ -22,7 +22,7 @@ COMPARE = [("S4", "S0", "PROPOSED (turn back, pattern, AI) vs straight on"),
            ("S0t", "S0", "alternative tuning vs default tuning, straight on"),
            ("S1t", "S1", "alternative tuning vs default tuning, after pattern"),
            ("S4", "S1", "baseline filter + AI vs baseline filter"),
-           ("S1+w", "S1", "ORACLE true wind in blind flight vs baseline"), ("S4", "S2", "AI vs classical batch observer"), ("S2", "S1", "classical batch observer vs baseline filter"),
+           ("S1+w", "S1", "ORACLE true wind in blind flight vs baseline"), ("S1+w", "S0+w", "pattern vs straight on when BOTH know the true wind (what the pattern adds besides the wind)"), ("S4", "S2", "AI vs classical batch observer"), ("S2", "S1", "classical batch observer vs baseline filter"),
            ("S5", "S4", "oracle vs AI (head-room left)")]
 ABL = [("S4-hand", "S1", "AI at hand-over only vs baseline"), ("S4-blind", "S1", "AI in blind flight only vs baseline"),
        ("S4-hand", "S4", "AI switched off in blind flight"), ("S4-blind", "S4", "AI not used at hand-over"),
@@ -162,6 +162,18 @@ if __name__ == "__main__":
             P("\n".join(table(by_flight, COMPARE, key, lambda r: r["wind_kind"] == "measured" and r.get("wind_seen") == "0")))
         P("")
 
+    if any(r.get("ea30") for r in rows):
+        P("## 2a. Diagnostics: position error grown since the boundary (median of the absolute value [m]; along / across the track)\n")
+        P("| Method | velocity error at the boundary [m/s] | 10 s | 30 s | 60 s | flights |\n|---|---|---|---|---|---|")
+        for m in ["S0", "S1", "S0+w", "S1+w"]:
+            sub = [r for r in rows if r["method"] == m]
+            if sub:
+                cells = []
+                for T_e in (10, 30, 60):
+                    v = np.abs([[float(r[f"ea{T_e}"]), float(r[f"ec{T_e}"])] for r in sub if r.get(f"ea{T_e}")])
+                    cells.append(f"{np.median(v[:, 0]):.1f} / {np.median(v[:, 1]):.1f}" if len(v) else "–")
+                P(f"| {m} | {np.median([float(r['err_v']) for r in sub]):.2f} | " + " | ".join(cells) + f" | {len(sub)} |")
+        P("")
     P("## 2b. Which pattern, how many cycles, which speed (paired change of blind distance, W = 100 m; 90 % interval)\n")
     for fac in ("pattern", "N_C", "V_D"):
         levels = sorted({r[fac] for r in rows}, key=lambda s: (len(s), s) if fac != "pattern" else (0, s))
