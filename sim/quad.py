@@ -10,8 +10,8 @@ import tomllib
 
 import numpy as np
 
-# airframe file: config/<UAV_CONFIG>.toml, default the large airframe "uav"
-UAV = os.environ.get("UAV_CONFIG", "uav")
+# airframe file: config/<UAV_CONFIG>.toml. Default: the small airframe (ENAC 0.547 kg); "uav" is the large SK8 (7.9 kg)
+UAV = os.environ.get("UAV_CONFIG") or "uav_small"
 CFG = tomllib.loads((pathlib.Path(__file__).parent.parent / "config" / f"{UAV}.toml").read_text())
 G = CFG["constants"]["g"]
 M = CFG["airframe"]["mass"]

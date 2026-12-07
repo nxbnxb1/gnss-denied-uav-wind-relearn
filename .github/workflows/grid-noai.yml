@@ -10,8 +10,8 @@ on:
         description: Grid ("noai" = 8 m/s, "noai2" = 5 and 8 m/s)
         default: "noai"
       uav:
-        description: Airframe file in config/ ("uav" = SK8 7.9 kg, "uav_small" = ENAC 0.547 kg)
-        default: "uav"
+        description: Airframe file in config/ ("uav_small" = ENAC 0.547 kg, "uav" = SK8 7.9 kg)
+        default: "uav_small"
 permissions:
   contents: read
 env:
@@ -21,8 +21,6 @@ jobs:
   smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      UAV_CONFIG: uav          # the smoke checks are written for the reference airframe
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

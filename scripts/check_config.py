@@ -1,10 +1,12 @@
-"""Consistency check of config/uav.toml. Standard library only (Python >= 3.11)."""
+"""Consistency check of the airframe file config/<UAV_CONFIG>.toml (default uav_small). Standard library only (Python >= 3.11)."""
 import math
+import os
 import pathlib
 import sys
 import tomllib
 
-cfg = tomllib.loads((pathlib.Path(__file__).parent.parent / "config" / "uav.toml").read_text())
+name = os.environ.get("UAV_CONFIG") or "uav_small"
+cfg = tomllib.loads((pathlib.Path(__file__).parent.parent / "config" / f"{name}.toml").read_text())
 g = cfg["constants"]["g"]
 m = cfg["airframe"]["mass"]
 rot = cfg["rotor"]
@@ -16,6 +18,21 @@ def check(name, cond, detail):
     ok &= bool(cond)
     print(f"{'PASS' if cond else 'FAIL'} {name}: {detail}")
 
+
+if "throttle" not in rot:
+    # airframe without a rotor table (estimated rotor limits): only the checks that need no table
+    D = cfg["drag"]["D"]
+    lo, hi = cfg["flight"]["calibrated_airspeed_mps"]
+    check("drag exponent is 1 (linear) with D given", cfg["drag"]["exponent"] == 1 and len(D) == 3, f"D = {D} N s/m")
+    twr = 4 * rot["thrust_gf"][-1] * 1e-3 * g / (m * g)
+    check("thrust-to-weight ratio >= 2", twr >= 2, f"{twr:.2f} (rotor limit is an estimate)")
+    for v in (hi, 14.0, 20.0):
+        tilt = math.degrees(math.atan(D[0] * v / (m * g)))
+        check(f"equilibrium tilt angle at {v:.0f} m/s airspeed below the limit", tilt < cfg["flight"]["tilt_max_deg"], f"{tilt:.1f} deg")
+    print(f"Drag over mass: {D[0] / m:.3f} 1/s; drag was calibrated only at {lo}-{hi} m/s, outside is extrapolation.")
+    print(f"Linear-drag time constant m/D: {m / D[0]:.1f} s")
+    print("RESULT:", "all passed" if ok else "some checks failed")
+    sys.exit(0 if ok else 1)
 
 n = len(rot["throttle"])
 check("rotor table columns have equal length", all(len(rot[k]) == n for k in ("thrust_gf", "torque_Nm", "rpm")), f"{n} rows")
