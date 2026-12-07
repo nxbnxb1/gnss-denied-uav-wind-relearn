@@ -4,7 +4,8 @@
 \usepackage{fontspec}
 \setmainfont{Times New Roman}
 \usepackage{amsmath,amssymb,bm}
-\usepackage{xcolor,array,booktabs}
+\usepackage{xcolor,array,booktabs,enumitem}
+\newenvironment{kyhieu}{\textbf{Ký hiệu xuất hiện lần đầu.}\begin{itemize}[leftmargin=1.3em,itemsep=1pt,topsep=2pt,parsep=0pt]}{\end{itemize}}
 \definecolor{cnew}{HTML}{C62828}
 \setlength{\parskip}{4pt}\setlength{\parindent}{0pt}
 \renewcommand{\abstractname}{Tóm tắt}
@@ -40,8 +41,21 @@ Tư thế $\R$ (thân $\to$ đất, NED) và véc-tơ 20 phần tử
 Tư thế $\R$ (thân $\to$ đất, NED) và véc-tơ 20 phần tử
 \begin{align*} \mathbf{x}=\big[\ &\dth\,(3),\ \vv\,(3),\ \pp\,(3),\ \bb_g\,(3),\\ &\bb_a\,(3),\ \ww\,(2),\ b_m\,(1),\ \kk\,(2)\ \big] \end{align*}
 }
-\textbf{Giải thích.} $\dth$: sai số tư thế (góc nhỏ). $\vv$, $\pp$: vận tốc và vị trí so với mặt đất. $\bb_g$, $\bb_a$: độ lệch con quay và gia tốc kế.
-$\ww$: gió ngang (bắc, đông). $b_m$: độ lệch hướng của la bàn. $\kk$: hệ số tỉ lệ lực cản theo trục thân $x$, $y$; cố định bằng 1, phương sai 0 (không ước lượng).
+\begin{kyhieu}
+\item $\R$ --- ma trận quay $3\times3$ cho biết máy bay đang nghiêng và quay mũi thế nào. Nhân $\R$ với một véc-tơ viết trong trục thân máy bay thì được véc-tơ đó viết trong trục mặt đất.
+\item NED --- hệ trục mặt đất: bắc, đông, xuống dưới (North, East, Down). Trục thân: $x$ về phía mũi, $y$ sang phải, $z$ xuống dưới.
+\item $\mathbf{x}$ --- véc-tơ trạng thái: danh sách 20 con số mà bộ lọc ước lượng. Số trong ngoặc sau mỗi ký hiệu là số phần tử của nó.
+\item $\dth$ --- sai số tư thế, ba góc nhỏ (rad). Bộ lọc không ước lượng thẳng $\R$ mà ước lượng ``$\R$ đang sai bao nhiêu'', sửa $\R$ rồi đặt lại $\dth$ về 0.
+\item $\vv$ --- vận tốc của máy bay so với mặt đất (m/s), ba thành phần bắc, đông, xuống.
+\item $\pp$ --- vị trí của máy bay so với mặt đất (m). Đây là thứ cần giữ đúng khi bay mù.
+\item $\bb_g$ --- độ lệch con quay (rad/s): con quay đứng yên vẫn báo một tốc độ quay nhỏ. Không trừ đi thì góc nghiêng tính ra sẽ trôi dần.
+\item $\bb_a$ --- độ lệch gia tốc kế (m/s$^2$): gia tốc kế báo thừa hoặc thiếu một lượng gần như cố định. Không trừ đi thì vận tốc tính ra sẽ trôi dần.
+\item $\ww$ --- vận tốc gió ngang (m/s), hai thành phần bắc và đông. Là vận tốc của khối không khí so với mặt đất.
+\item $b_m$ --- độ lệch hướng của la bàn (rad): la bàn chỉ lệch khỏi hướng thật một góc gần như cố định.
+\item $\kk$ --- hệ số tỉ lệ lực cản theo trục thân $x$ và $y$ (không đơn vị): lực cản thật bằng $\kk$ lần lực cản của mô hình. Bộ lọc đặt cứng $\kk=1$ (phương sai 0), còn máy bay thật trong mô phỏng lệch tới $\pm15\,\%$.
+\end{kyhieu}
+
+\textbf{Giải thích.} Bộ lọc theo dõi cùng lúc chuyển động của máy bay ($\R$, $\vv$, $\pp$), lỗi của cảm biến ($\bb_g$, $\bb_a$, $b_m$) và môi trường ($\ww$). Hai bộ lọc dùng đúng cùng một danh sách này.
 
 \section{Dự đoán trạng thái (50 Hz, $\Delta t=0{,}02$ s)}
 \hai{
@@ -61,7 +75,18 @@ $\bb_g,\ \bb_a,\ \ww,\ b_m,\ \kk$: giữ nguyên.
 \end{align*}
 $\bb_g,\ \bb_a,\ \ww,\ b_m,\ \kk$: giữ nguyên.
 }
-\textbf{Giải thích.} $\aaa_m$, $\om_m$: số đo gia tốc kế và con quay. $\mathbf{g}=[0,0,9{,}81]$ m/s$^2$. Đây là phép cộng dồn quán tính: lấy gia tốc ra vận tốc, lấy vận tốc ra vị trí.
+\begin{kyhieu}
+\item $\Delta t$ --- khoảng thời gian giữa hai lần dự đoán, 0{,}02 s.
+\item $\aaa_m$ --- số đo của gia tốc kế (m/s$^2$), trong trục thân. Gia tốc kế không cảm được trọng lực; nó đo tổng các lực khác (lực đẩy cánh quạt, lực cản) chia cho khối lượng.
+\item $\om_m$ --- số đo của con quay (rad/s): tốc độ quay của thân máy bay quanh ba trục thân.
+\item $\aaa$, $\om$ --- hai số đo trên sau khi trừ độ lệch mà bộ lọc đang ước lượng.
+\item $\mathbf{g}$ --- gia tốc trọng trường $[0,0,9{,}81]$ m/s$^2$ (hướng xuống). Phải cộng vào vì gia tốc kế không đo nó.
+\item $\leftarrow$ --- ``gán giá trị mới'': vế trái sau bước này bằng vế phải tính từ giá trị trước bước này.
+\item $\sk{\mathbf{c}}$ --- ma trận $3\times3$ sao cho $\sk{\mathbf{c}}\,\mathbf{d}=\mathbf{c}\times\mathbf{d}$ (tích có hướng). Dùng để viết phép quay dưới dạng ma trận.
+\item $\exp(\sk{\om\Delta t})$ --- ma trận quay ứng với việc quay một góc nhỏ $\om\,\Delta t$. Nhân vào $\R$ nghĩa là cập nhật tư thế theo con quay.
+\end{kyhieu}
+
+\textbf{Giải thích.} Đây là phép cộng dồn quán tính: lấy gia tốc ra vận tốc, lấy vận tốc ra vị trí.
 Gió và các độ lệch được coi là không đổi trong bước dự đoán; chúng chỉ đổi khi có phép đo sửa lại (mục \ref{sec:upd}--\ref{sec:drag}).
 
 \section{Dự đoán hiệp phương sai}
@@ -82,6 +107,14 @@ Các khối còn lại của $\FF$ là ma trận đơn vị.
 \end{align*}
 Các khối còn lại của $\FF$ là ma trận đơn vị.
 }
+\begin{kyhieu}
+\item $\PP$ --- ma trận hiệp phương sai $20\times20$. Đường chéo là phương sai (bình phương độ không chắc) của từng trạng thái; phần ngoài đường chéo cho biết sai số của hai trạng thái đi cùng nhau thế nào.
+\item $\FF$ --- ma trận chuyển trạng thái $20\times20$: một sai số nhỏ ở trạng thái này sau $\Delta t$ sẽ thành sai số bao nhiêu ở trạng thái khác.
+\item $\FF_{ab}$ --- khối của $\FF$ nối trạng thái $b$ (nguyên nhân) sang trạng thái $a$ (hệ quả). Ví dụ $\FF_{v\theta}$: sai số tư thế làm sai vận tốc.
+\item $\QQ$ --- ma trận nhiễu quá trình: phần phương sai cộng thêm mỗi giây vì cảm biến có nhiễu và vì gió, độ lệch có thể tự đổi.
+\item $^{\top}$ --- chuyển vị (đổi hàng thành cột). \quad $\I$ --- ma trận đơn vị.
+\end{kyhieu}
+
 \textbf{Giải thích.} $\PP$ là bảng ``mình đang không chắc bao nhiêu'' về từng trạng thái. $\FF$ cho biết sai số của trạng thái này lan sang trạng thái kia thế nào
 (ví dụ sai số nghiêng làm sai vận tốc qua $\FF_{v\theta}$). $\QQ$ là phần không chắc cộng thêm mỗi giây. $\FF$ giống nhau ở hai bộ lọc; chỉ $\QQ$ khác.
 
@@ -115,6 +148,20 @@ Hai mức đầu lấy theo nhiễu của chính cảm biến trên Solo, nhân 
 
 \moi{$\sigma_w$ được học trong từng chuyến bay, lúc còn GNSS, rồi dùng cho đoạn bay mù.}
 }
+\begin{kyhieu}
+\item $\sigma_\theta,\ \sigma_v,\ \sigma_p,\ \sigma_{b_g},\ \sigma_{b_a},\ \sigma_w,\ \sigma_{b_m},\ \sigma_k$ --- mức nhiễu quá trình của từng nhóm trạng thái (tư thế, vận tốc, vị trí, độ lệch con quay, độ lệch gia tốc kế, gió, độ lệch la bàn, hệ số lực cản). Bằng 0 nghĩa là bộ lọc coi trạng thái đó không tự trôi.
+\item đơn vị ``$/\!\sqrt{\text{s}}$'' --- sai số kiểu bước ngẫu nhiên: sau $T$ giây không được sửa, độ lệch chuẩn tăng thêm $\sigma\sqrt{T}$.
+\item $T_{\!E}$ --- bước tính của EKF3 trong ArduPilot, 0{,}012 s (\texttt{EKF\_TARGET\_DT}). EKF3 cộng $(T_{\!E}\cdot X)^2$ vào phương sai ở mỗi bước, tương đương $X\sqrt{T_{\!E}}$ mỗi $\sqrt{\text{s}}$.
+\item \moi{$c$} --- hệ số an toàn: bộ lọc mới giả định nhiễu cảm biến lớn gấp $c$ lần mức danh định, để không quá tự tin.
+\item \moi{$n_g$} --- mật độ nhiễu của con quay MPU-9250 theo datasheet. Cộng dồn nhiễu này thì góc trôi $n_g\sqrt{T}$ sau $T$ giây.
+\item \moi{$\sigma_a$} --- độ lệch chuẩn nhiễu của một mẫu gia tốc kế 50 Hz (gồm cả rung), 0{,}10 m/s$^2$; giá trị thiết kế.
+\item \moi{$\hat w_i(t)$} --- ước lượng gió của bộ lọc tại thời điểm $t$, thành phần $i$ (bắc hoặc đông). Dấu mũ nghĩa là ``giá trị ước lượng''.
+\item \moi{$\tau$} --- khoảng cách thời gian giữa hai lần so sánh ước lượng gió, 20 s.
+\item \moi{$\langle\cdot\rangle$} --- trung bình trên mọi thời điểm $t$ (5 mẫu mỗi giây) và trên hai thành phần, tính từ lúc máy bay quay lại vùng có GNSS đến lúc qua ranh giới.
+\item \moi{$s$} --- tốc độ đổi của gió đo được trong chuyến bay này, cùng đơn vị với $\sigma_w$.
+\item \moi{$\sigma_{w0}$} --- mức $\sigma_w$ của bộ lọc cũ (0{,}022), dùng làm mốc chặn dưới và chặn trên.
+\end{kyhieu}
+
 \textbf{Giải thích.} $\sigma_\theta$, $\sigma_v$ nói bộ lọc tin con quay và gia tốc kế đến đâu: càng nhỏ càng tin. Bản mới tin con quay hơn khoảng 4{,}7 lần, tin gia tốc kế hơn khoảng 1{,}4 lần.
 $n_g$ là mật độ nhiễu con quay MPU-9250 (datasheet); $\sigma_a$ là nhiễu một mẫu gia tốc kế 50 Hz (giá trị thiết kế).
 
@@ -142,6 +189,16 @@ Phép đo $\mathbf{z}$, dự đoán $h(\mathbf{x})$, phần dư $\mathbf{r}=\mat
 \R&\leftarrow\R\exp\!\big(\sk{\dth}\big),\quad \dth\leftarrow\mathbf{0}
 \end{align*}
 }
+\begin{kyhieu}
+\item $\mathbf{z}$ --- số đo vừa nhận từ một cảm biến.
+\item $h(\mathbf{x})$ --- số đo mà bộ lọc \emph{chờ đợi}, tính từ trạng thái đang ước lượng.
+\item $\mathbf{r}$ --- phần dư: số đo thật trừ số đo chờ đợi. Bằng 0 nghĩa là ước lượng khớp với cảm biến.
+\item $\mathbf{R}_z$ --- hiệp phương sai của nhiễu đo: cảm biến này kém tin đến đâu. (Khác với $\R$ là tư thế.)
+\item $\HH$ --- ma trận đo: mỗi trạng thái đổi một chút thì số đo chờ đợi đổi bao nhiêu. $\HH_a$ là phần của $\HH$ ứng với trạng thái $a$; các phần không nêu bằng 0.
+\item $\KK$ --- hệ số Kalman: cho biết phần dư được chia cho từng trạng thái bao nhiêu. Trạng thái càng kém chắc và càng liên quan đến số đo thì được sửa càng nhiều.
+\item $^{-1}$ --- nghịch đảo ma trận.
+\end{kyhieu}
+
 \textbf{Giải thích.} $\KK$ quyết định phần dư được chia cho trạng thái nào, bao nhiêu: trạng thái nào đang kém chắc (phần tương ứng trong $\PP$ lớn) thì bị sửa nhiều.
 Công thức giống hệt nhau; nhưng vì $\PP$ lớn lên theo $\QQ$ khác nhau nên $\KK$ của hai bộ lọc ra khác nhau. Đây là đường duy nhất mà thay đổi ở mục~\ref{sec:Q} tác động vào kết quả.
 
@@ -157,6 +214,11 @@ Công thức giống hệt nhau; nhưng vì $\PP$ lớn lên theo $\QQ$ khác nh
 \mathbf{R}_z&=\operatorname{diag}\big(0{,}5^2,\,0{,}5^2,\,(10^3)^2,\\ &\qquad\quad\ \ 0{,}3^2,\,0{,}3^2,\,0{,}5^2\big)
 \end{align*}
 }
+\begin{kyhieu}
+\item $\pp_{\text{GNSS}}$, $\vv_{\text{GNSS}}$ --- vị trí và vận tốc do máy thu GNSS báo. Đây là nguồn duy nhất đo thẳng vị trí và vận tốc so với mặt đất.
+\item $\operatorname{diag}(\dots)$ --- ma trận đường chéo với các phần tử liệt kê (ở đây: phương sai vị trí bắc, đông, xuống rồi vận tốc bắc, đông, xuống).
+\end{kyhieu}
+
 \textbf{Giải thích.} Vị trí ngang 0{,}5 m, vận tốc ngang 0{,}3 m/s, vận tốc đứng 0{,}5 m/s (mặc định EKF3). Độ cao GNSS không được dùng (độ lệch chuẩn $10^3$ m). Khi bay mù, bước này không còn.
 
 \section{Khí áp kế (5 Hz, khi không có GNSS)}
@@ -165,6 +227,10 @@ Công thức giống hệt nhau; nhưng vì $\PP$ lớn lên theo $\QQ$ khác nh
 }{
 \[ z=p_z+\text{nhiễu},\quad h=p_z,\quad R_z=2{,}0^2\ \text{m}^2 \]
 }
+\begin{kyhieu}
+\item $p_z$ --- thành phần thứ ba của $\pp$ (hướng xuống), tức là âm của độ cao. Khí áp kế đo độ cao qua áp suất không khí.
+\end{kyhieu}
+
 \textbf{Giải thích.} Giữ độ cao khi bay mù. Không cho thông tin gì về vị trí ngang.
 
 \section{La bàn (10 Hz)}
@@ -185,7 +251,15 @@ n^2&=R_{11}^2+R_{21}^2,\qquad \HH_{b_m}=1\\
 R_z&=\big(0{,}05\ \text{G}\,/\,0{,}43\ \text{G}\big)^{2}\ \text{rad}^2
 \end{align*}
 }
-\textbf{Giải thích.} $\psi$: hướng mũi. La bàn giữ hướng mũi cả khi bay mù. Nhiễu đo $\approx 6{,}7^\circ$ là mức nhiễu từ trường mặc định của EKF3 (0{,}05 gauss) chia cho từ trường ngang 0{,}43 gauss;
+\begin{kyhieu}
+\item $\psi$ --- góc hướng mũi (rad), đo từ hướng bắc, quay về phía đông.
+\item $R_{ij}$ --- phần tử hàng $i$, cột $j$ của $\R$. Cột 1 của $\R$ là hướng mũi máy bay viết trong trục mặt đất.
+\item $\operatorname{atan2}(y,x)$ --- góc của điểm $(x,y)$, cho kết quả trên cả bốn góc phần tư.
+\item $n$ --- độ dài hình chiếu ngang của hướng mũi; chỉ là đại lượng trung gian.
+\item G --- gauss, đơn vị từ trường. 0{,}05 G là nhiễu đo từ trường mặc định của EKF3; 0{,}43 G là thành phần ngang của từ trường Trái Đất (giá trị thiết kế).
+\end{kyhieu}
+
+\textbf{Giải thích.} La bàn giữ hướng mũi cả khi bay mù. Nhiễu đo $\approx 6{,}7^\circ$ là mức nhiễu từ trường mặc định của EKF3 (0{,}05 gauss) chia cho từ trường ngang 0{,}43 gauss;
 phép đổi này là của nghiên cứu này.
 
 \section{Lực cản (10 Hz): nguồn thông tin duy nhất về gió}\label{sec:drag}
@@ -212,8 +286,21 @@ h&=-\kk\odot g(|\uu|)\,\uu_{xy}+\bb_{a,xy}\\
 \HH_w&=-\big(\mathbf{D}\,\R^{\!\top}\big)_{[:,1:2]},\qquad \HH_{b_a}=\I_2
 \end{align*}
 }
-\textbf{Giải thích.} $\uu$: vận tốc so với không khí, trong trục thân; $\mathbf{D}=\partial h/\partial\uu$. Trên máy bay bốn cánh quạt, gia tốc kế theo trục $x$, $y$ của thân chỉ cảm được lực cản, nên nó đo được $\uu$.
-$K_B=\tfrac12\rho\,C_dA/m=0{,}0095$ 1/m (cản thân), $K_M=0{,}165/1{,}5=0{,}110$ 1/s (cản do cánh quạt).
+\begin{kyhieu}
+\item $\uu$ --- vận tốc của máy bay so với không khí (m/s), viết trong trục thân. Lực cản phụ thuộc vào $\uu$, không phụ thuộc vào vận tốc so với mặt đất.
+\item $|\uu|$ --- độ lớn của $\uu$, tức tốc độ so với không khí.
+\item $g(|\uu|)$ --- hệ số cản (1/s): lực cản chia cho khối lượng và chia cho vận tốc so với không khí. (Khác với $\mathbf{g}$ in đậm là trọng lực.)
+\item $K_B$ --- hệ số cản của thân (1/m), $K_B=\tfrac12\rho\,C_dA/m=0{,}0095$. Phần cản này tăng theo bình phương tốc độ.
+\item $K_M$ --- hệ số cản do cánh quạt (1/s), $K_M=0{,}165/1{,}5=0{,}110$. Phần cản này tăng tỉ lệ với tốc độ; ở tốc độ thấp nó là phần chính.
+\item $\rho$ --- khối lượng riêng không khí, 1{,}225 kg/m$^3$. \quad $C_dA$ --- diện tích cản tương đương của thân, 0{,}0232 m$^2$. \quad $m$ --- khối lượng máy bay, 1{,}5 kg.
+\item $\aaa_{m,xy}$, $\uu_{xy}$, $\bb_{a,xy}$ --- hai thành phần đầu (trục thân $x$, $y$) của các véc-tơ tương ứng.
+\item $\odot$ --- nhân từng phần tử: thành phần $x$ nhân với $k_x$, thành phần $y$ nhân với $k_y$.
+\item $\I_2$ --- ma trận đơn vị $2\times2$. \quad $\I_{2\times3}$ --- hai hàng đầu của ma trận đơn vị $3\times3$.
+\item $\mathbf{D}$ --- đạo hàm của số đo chờ đợi theo $\uu$ (ma trận $2\times3$): $\uu$ đổi một chút thì lực cản đo được đổi bao nhiêu.
+\item $(\cdot)_{[:,1:2]}$ --- lấy hai cột đầu của ma trận (ứng với gió bắc và gió đông).
+\end{kyhieu}
+
+\textbf{Giải thích.} Trên máy bay bốn cánh quạt, gia tốc kế theo trục $x$, $y$ của thân chỉ cảm được lực cản, nên nó đo được $\uu$.
 
 Phép đo này chỉ cho biết \emph{hiệu} $\vv-\ww$. Khi còn GNSS, $\vv$ được ghim nên suy ra được $\ww$. Khi bay mù, một thay đổi của lực cản có thể là do $\vv$ đổi hoặc $\ww$ đổi;
 bộ lọc chia theo $\PP$, tức theo các con số ở mục~\ref{sec:Q}.
@@ -232,6 +319,11 @@ Bộ điều khiển lái theo $\hat\pp$, $\hat\vv$ của chính bộ lọc này
 
 \moi{$\sigma_w$ = giá trị học được ở mục~\ref{sec:Q}, đặt tại thời điểm qua ranh giới.}
 }
+\begin{kyhieu}
+\item $\hat\pp$, $\hat\vv$, $\hat\uu$, $\hat\ww$ --- giá trị \emph{ước lượng} của bộ lọc, phân biệt với giá trị thật. Khi bay mù, bộ điều khiển chỉ thấy các giá trị có mũ.
+\item $\int_0^t\hat\vv\,dt$ --- cộng dồn vận tốc ước lượng từ lúc qua ranh giới ($t=0$) đến thời điểm $t$.
+\end{kyhieu}
+
 \textbf{Giải thích.} Vị trí ngang khi bay mù là $\hat\pp(t)=\hat\pp(0)+\int_0^t\hat\vv\,dt$ với $\hat\vv\approx\hat\uu+\hat\ww$: vận tốc so với không khí (còn đo được) cộng gió (không còn đo được).
 
 \section{Hiệp phương sai ban đầu (độ lệch chuẩn)}
@@ -242,6 +334,8 @@ Nghiêng $1^\circ$, hướng $3^\circ$; vận tốc 0{,}2 / 0{,}2 / 0{,}3 m/s; v
 }
 
 \section{Tóm tắt chỗ khác nhau và kết quả đo}
+\textbf{Ký hiệu xuất hiện lần đầu.} S0, S1: bộ lọc cũ trên máy bay bay thẳng (S0) và máy bay có bay hình (S1). S0r, S1r: như trên với bộ lọc mới. W: bề rộng hành lang; đoạn bay mù kết thúc khi vị trí thật lệch khỏi vị trí ước lượng quá W/2.
+
 \begin{center}\small\renewcommand{\arraystretch}{1.25}
 \begin{tabular}{@{}p{6.2cm}ccp{4.3cm}@{}}
 \toprule
