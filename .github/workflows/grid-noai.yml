@@ -1,4 +1,5 @@
 name: grid-noai
+run-name: grid-noai ${{ inputs.grid }} run-up ${{ inputs.t_app }} s, acc bias ${{ inputs.acc_bias }}
 # The trial design without the AI module: navigation filter only, "pattern vs straight on". No training, so it is fast.
 on:
   workflow_dispatch:
@@ -12,11 +13,19 @@ on:
       uav:
         description: Airframe file in config/ ("uav_solo" = 3DR Solo 1.5 kg, the only one)
         default: "uav_solo"
+      t_app:
+        description: Run-up before the second crossing [s] (default of the study 30)
+        default: "30"
+      acc_bias:
+        description: Accelerometer bias after calibration, 1-sigma [m/s^2] (default of the study 0.10)
+        default: "0.10"
 permissions:
   contents: read
 env:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   UAV_CONFIG: ${{ inputs.uav }}
+  T_APP: ${{ inputs.t_app }}
+  ACC_BIAS: ${{ inputs.acc_bias }}
 jobs:
   smoke:
     runs-on: ubuntu-latest

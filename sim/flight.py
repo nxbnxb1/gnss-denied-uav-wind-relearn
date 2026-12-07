@@ -10,6 +10,8 @@ Causal controls built in here:
 import copy
 import functools
 
+import os
+
 import numpy as np
 
 from . import ai as ai_mod
@@ -25,7 +27,8 @@ T_LEAD_END = 70.0            # s, wind time at which the lead-in ends = first bo
 T_LEAD_TRAIN = 60.0          # s, lead-in of the AI training flights (the AI log starts later; long enough for the filter to settle)
 T_DET = 5.0                  # s, blind flight into the denied zone before the loss is acted on (design; equal to the PX4 EKF2_NOAID_TOUT default)
 D_OUT_MIN = 200.0            # m, shortest distance flown back out of the denied zone before the pattern starts
-T_APP = 30.0                 # s, shortest straight flight at the entry speed before the second crossing (run-up)
+T_APP = float(os.environ.get("T_APP") or 30.0)  # env T_APP: sensitivity runs only
+#                # s, shortest straight flight at the entry speed before the second crossing (run-up)
 MARGIN = 30.0                # m, the pattern and the turn towards the boundary stay at least this far outside
 A_RUN = 1.5                  # m/s^2, speed change
 A_TURN = 2.0                 # m/s^2, centripetal acceleration in turns
@@ -44,6 +47,11 @@ AI_PERIOD = 2.0              # s, the AI module reports once per 2 s in blind fl
 AI_CORR = 10.0               # successive AI reports share most of their data: variance x (20 s / 2 s) when fused
 ALT_TUNING = (0.2, 0.5 ** 2)  # wind process noise and drag measurement variance of the alternative baseline tuning
 K_SIGMA = 0.15 / np.sqrt(3)  # relative 1-sigma of the drag coefficient (uniform +-15 %), used when the AI reports k
+
+
+def nav_acc_bias():
+    from . import nav
+    return nav.ACC_BIAS
 
 
 class Recorder:

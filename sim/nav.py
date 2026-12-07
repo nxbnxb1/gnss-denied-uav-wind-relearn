@@ -14,6 +14,8 @@ Nominal state: attitude R (body to NED) and x (20):
   ba(3) accelerometer bias, w(2) wind NE, bmag(1) heading bias of the magnetometer, k(2) drag scale for body x/y
   (true drag / nominal drag, nominal 1). k is a fixed parameter (zero variance).
 """
+import os
+
 import numpy as np
 
 from . import quad
@@ -34,6 +36,7 @@ R_DRAG = _E["DRAG_M_NSE"] ** 2               # (m/s^2)^2, drag measurement noise
 R_GNSS = np.array([_E["POSNE_M_NSE"], _E["POSNE_M_NSE"], 1e3, _E["VELNE_M_NSE"], _E["VELNE_M_NSE"], _E["VELD_M_NSE"]]) ** 2
 R_MAG = (_E["MAG_M_NSE"] / _E["horizontal_field_gauss"]) ** 2          # rad^2, heading noise equivalent to the field noise
 R_BARO = _E["ALT_M_NSE"] ** 2
+ACC_BIAS = float(os.environ.get("ACC_BIAS") or _S["imu"]["acc_bias_after_cal_mps2"])   # env ACC_BIAS: sensitivity runs only
 G3 = np.array([0.0, 0.0, quad.G])
 DEG = np.pi / 180
 
@@ -55,7 +58,7 @@ class Sensors:
     def __init__(self, rng, scale=1.0):
         self.rng, self.s = rng, scale
         i, g, m = _S["imu"], _S["gnss"], _S["mag"]
-        self.ba = rng.normal(0, i["acc_bias_after_cal_mps2"] * scale, 3)       # accelerometer bias after calibration [m/s^2]
+        self.ba = rng.normal(0, ACC_BIAS * scale, 3)       # accelerometer bias after calibration [m/s^2]
         self.bg = rng.normal(0, i["gyro_bias_after_cal_dps"] * DEG * scale, 3) # gyro bias after calibration [rad/s]
         self.bmag = float(rng.normal(0, m["heading_bias_deg"] * DEG * scale))  # heading bias of the magnetometer [rad]
         self.sig_mag = m["heading_noise_deg"] * DEG * scale
