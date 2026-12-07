@@ -23,7 +23,7 @@ V_LEAD = 8.0                 # m/s, speed of the normal mission before anything 
 T_LEAD = 625.0               # s, lead-in: 5000 m of straight flight with GNSS up to the boundary, once per wind case
 T_LEAD_END = 630.0           # s, wind time at which the lead-in ends = first boundary crossing (same for every flight of a case)
 T_LEAD_TRAIN = 60.0          # s, lead-in of the AI training flights (the AI log starts later; long enough for the filter to settle)
-T_DET = 5.0                  # s, blind flight into the denied zone before the loss is acted on (PX4 EKF2_NOAID_TOUT default: 5 s)
+T_DET = 5.0                  # s, blind flight into the denied zone before the loss is acted on (design; equal to the PX4 EKF2_NOAID_TOUT default)
 D_OUT_MIN = 200.0            # m, shortest distance flown back out of the denied zone before the pattern starts
 T_APP = 60.0                 # s, shortest straight flight at the entry speed before the second crossing (run-up)
 MARGIN = 30.0                # m, the pattern and the turn towards the boundary stay at least this far outside
@@ -36,7 +36,7 @@ T_BLIND = 1200.0             # s, technical end of the simulation only (flight e
                              # position error exceeds the widest corridor
 T_TAIL = 10.0                # s, wind kept after the last blind time (training labels are +-2 s means)
 HALF_W = (50.0, 100.0)       # m, half corridor widths (W = 100 m and 200 m)
-V_LO, V_HI, SWEEP_PERIOD = 2.0, 14.0, 40.0
+V_LO, V_HI, SWEEP_PERIOD = 2.0, quad.CFG["flight"]["pattern_speed_max_mps"], 40.0
 LAP_TIME = 30.0              # s, target time of one circle lap (Rautenberg et al. 2018: "a full circle takes about half a minute")
 T_LEG = 25.0                 # s, one leg (turn included) of the out-and-back pattern
 HOVER_PERIOD = 54.0          # s, one full turn of the nose while hovering (Hattenberger et al. 2021: 20 deg steps, 3 s each)
@@ -113,7 +113,7 @@ class _Ref:
 def _fly_pattern(r, pattern, T_C, V_D):
     n = int(round(T_C / DT))
     chi0, psi0 = r.chi, r.psi
-    if pattern == "sweep":                                                 # speed 2..14 m/s while turning all the time
+    if pattern == "sweep":                                                 # speed V_LO..V_HI while turning all the time
         for k in range(n):
             V = (V_HI + V_LO) / 2 + (V_HI - V_LO) / 2 * np.sin(2 * np.pi * k * DT / SWEEP_PERIOD)
             r.step(V, rate=A_TURN / max(r.V, 1.0))
@@ -202,8 +202,9 @@ class Truth:
     """Per-flight draws that are common to every method and every design cell of a wind case."""
 
     def __init__(self, rng, scale):
-        self.k = K_NOM * (1 + rng.uniform(-0.15, 0.15, 2))                 # true drag coefficient over mass
-        self.d2 = np.array([self.k[0] * quad.M, self.k[1] * quad.M, quad.DRAG[2]])
+        rel = quad.CFG["drag"]["truth_vs_model_rel"]
+        self.k = K_NOM * (1 + rng.uniform(-rel, rel, 2))                   # true drag / nominal drag, body x and y
+        self.d2 = np.array([self.k[0], self.k[1], 1.0])
         self.psi0 = rng.uniform(0, 2 * np.pi)
         self.psi_d = rng.uniform(0, 2 * np.pi)
         self.sensors = Sensors(np.random.default_rng(rng.integers(2 ** 31)), scale)

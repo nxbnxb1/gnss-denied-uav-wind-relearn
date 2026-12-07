@@ -1,8 +1,9 @@
-"""SK8 quadrotor: 6-DoF rigid-body dynamics and a standard cascaded PID controller.
+"""3DR Solo quadrotor: 6-DoF rigid-body dynamics and a standard cascaded PID controller.
 
 Frames: earth NED (north, east, down), body FRD (forward, right, down). R rotates body -> earth.
 The controller (position -> velocity -> thrust direction -> body rate -> 4 rotors) is only a tool to make the
 vehicle follow a reference; it is not a contribution. All controller gains are design choices.
+Every airframe number comes from config/uav_solo.toml, where each one carries its source.
 """
 import os
 import pathlib
@@ -10,34 +11,32 @@ import tomllib
 
 import numpy as np
 
-# airframe file: config/<UAV_CONFIG>.toml. Default: the small airframe (ENAC 0.547 kg); "uav" is the large SK8 (7.9 kg)
-UAV = os.environ.get("UAV_CONFIG") or "uav_small"
+UAV = os.environ.get("UAV_CONFIG") or "uav_solo"
 CFG = tomllib.loads((pathlib.Path(__file__).parent.parent / "config" / f"{UAV}.toml").read_text())
 G = CFG["constants"]["g"]
 M = CFG["airframe"]["mass"]
-# body drag F = -DRAG * |u|^(DRAG_P - 1) * u: quadratic (DRAG_P = 2, N s^2/m^2) or linear (DRAG_P = 1, N s/m)
-DRAG_P = int(CFG["drag"].get("exponent", 2))
-DRAG = np.array(CFG["drag"]["D2" if DRAG_P == 2 else "D"])
-D2 = DRAG                                                        # old name
-ARM = CFG["airframe"]["motor_to_motor"] / 2
-T_MAX = CFG["rotor"]["thrust_gf"][-1] * 1e-3 * G                 # N per rotor
-K_Q = float(np.mean(np.array(CFG["rotor"]["torque_Nm"]) / (np.array(CFG["rotor"]["thrust_gf"]) * 1e-3 * G)))  # m
+# drag: specific force = -(KB |u| + KM) u, u = air-relative velocity in body axes (bluff body + rotor momentum drag)
+KB = 0.5 * CFG["constants"]["rho"] * CFG["drag"]["body_CdA"] / M     # 1/m
+KM = CFG["drag"]["rotor_k"] / M                                      # 1/s
+T_MAX = CFG["rotor"]["thrust_max_N"]                                 # N per rotor
+K_Q = CFG["rotor"]["moment_constant_m"]                              # m, torque / thrust
 J = np.diag(CFG["airframe"]["inertia_kgm2"])
 J_DIAG = np.diag(J).copy()
-TAU_ROTOR = CFG["rotor"]["time_constant_s"]
+TAU_UP, TAU_DOWN = CFG["rotor"]["time_constant_up_s"], CFG["rotor"]["time_constant_down_s"]
 TILT_MAX = np.deg2rad(CFG["flight"]["tilt_max_deg"])
 TAN_TILT = float(np.tan(TILT_MAX))
 E3 = np.array([0.0, 0.0, 1.0])
 
-if CFG["airframe"].get("layout", "X") == "+":
-    # rotors: front, back (one sense of rotation), right, left (the other)
-    _X, _Y, _S = np.array([ARM, -ARM, 0.0, 0.0]), np.array([0.0, 0.0, ARM, -ARM]), np.array([1.0, 1.0, -1.0, -1.0])
-else:
-    # rotors: front-right, back-left (counter-clockwise), front-left, back-right (clockwise)
-    _a = ARM / np.sqrt(2)
-    _X, _Y, _S = np.array([_a, -_a, _a, -_a]), np.array([_a, -_a, -_a, _a]), np.array([1.0, 1.0, -1.0, -1.0])
+# rotors: front-right, back-left (counter-clockwise), front-left, back-right (clockwise)
+_ax, _ay = CFG["airframe"]["rotor_x"], CFG["airframe"]["rotor_y"]
+_X, _Y, _S = np.array([_ax, -_ax, _ax, -_ax]), np.array([_ay, -_ay, -_ay, _ay]), np.array([1.0, 1.0, -1.0, -1.0])
 ALLOC = np.array([np.ones(4), -_Y, _X, _S * K_Q])               # [T, tau_x, tau_y, tau_z] = ALLOC @ rotor forces
 ALLOC_INV = np.linalg.inv(ALLOC)
+
+
+def drag_gain(un):
+    """Nominal drag specific force per unit air-relative velocity [1/s] at air-relative speed un."""
+    return KB * un + KM
 
 
 def hat(w):
@@ -60,18 +59,19 @@ def yaw_rot(psi):
 class Quad:
     """True vehicle state."""
 
-    def __init__(self, p, v, psi, d2=None):
+    def __init__(self, p, v, psi, kd=None):
         self.p, self.v = np.array(p, float), np.array(v, float)
         self.R, self.om = yaw_rot(psi), np.zeros(3)
         self.f = np.full(4, M * G / 4)                           # force of each rotor
-        self.d2 = D2.copy() if d2 is None else np.array(d2, float)
+        self.kd = np.ones(3) if kd is None else np.array(kd, float)   # true drag / nominal drag, per body axis
 
     def step(self, f_cmd, wind, dt):
         """Advance one step; returns the specific force in body axes (what an ideal accelerometer measures)."""
-        self.f += (np.clip(f_cmd, 0, T_MAX) - self.f) * (dt / TAU_ROTOR)
+        df = np.clip(f_cmd, 0, T_MAX) - self.f
+        self.f += df * dt / np.where(df > 0, TAU_UP, TAU_DOWN)
         Tt = ALLOC @ self.f
         u = self.R.T @ (self.v - wind)                           # air-relative velocity, body axes
-        sf = -self.d2 * (np.sqrt(u @ u) ** (DRAG_P - 1) / M) * u
+        sf = -self.kd * drag_gain(np.sqrt(u @ u)) * u
         sf[2] -= Tt[0] / M
         self.v += (G * E3 + self.R @ sf) * dt
         self.p += self.v * dt

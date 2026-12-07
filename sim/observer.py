@@ -1,12 +1,13 @@
 """Block 1: batch observer for the pattern phase.
 
-Finds theta = [w_N, w_E, k_x, k_y, b_x, b_y] (wind, drag coefficient over mass, measurement bias) that best explains
-the body x/y specific force measured during the pattern:   a_i = -k_i |u| u_i + b_i,   u = R^T [v - w; 0].
+Finds theta = [w_N, w_E, k_x, k_y, b_x, b_y] (wind, drag scale, measurement bias) that best explains
+the body x/y specific force measured during the pattern:   a_i = -k_i (KB |u| + KM) u_i + b_i,   u = R^T [v - w; 0].
 Method: Gauss-Newton with a Gaussian prior (classical nonlinear least squares; not a contribution in itself).
 """
 import numpy as np
 
-from .nav import DP, K_NOM
+from . import quad
+from .nav import K_NOM
 
 PRIOR_MEAN = np.array([0, 0, K_NOM[0], K_NOM[1], 0, 0])
 PRIOR_SIG = np.array([5.0, 5.0, 0.3 * K_NOM[0], 0.3 * K_NOM[1], 0.3, 0.3])
@@ -17,10 +18,10 @@ def _model(theta, v, Rt2):
     u = np.einsum("nij,nj->ni", Rt2, v - theta[:2])
     un = np.linalg.norm(u, axis=1) + 1e-9
     k = theta[2:4]
-    g = un ** (DP - 1)
+    g = quad.drag_gain(un)
     h = -k * g[:, None] * u[:, :2] + theta[4:6]
     eye = np.zeros((2, 3)); eye[0, 0] = eye[1, 1] = 1.0
-    dh_du = -k[None, :, None] * (g[:, None, None] * eye + (DP - 1) * (un ** (DP - 3))[:, None, None] * u[:, :2, None] * u[:, None, :])  # n,2,3
+    dh_du = -k[None, :, None] * (g[:, None, None] * eye + (quad.KB / un)[:, None, None] * u[:, :2, None] * u[:, None, :])  # n,2,3
     J = np.zeros((len(v), 2, 6))
     J[:, :, :2] = -np.einsum("nij,njk->nik", dh_du, Rt2)
     J[:, 0, 2] = -g * u[:, 0]

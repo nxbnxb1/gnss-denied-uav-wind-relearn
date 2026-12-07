@@ -1,5 +1,7 @@
 # Literature read
 
+> **2026-12-07: the airframe is now the 3DR Solo (`config/uav_solo.toml`).** Numbers and results in this file that come from the earlier airframes are out of date; old results are in `_rac/`.
+
 Updated 2026-12-06. All papers below were read in full. **Before quoting a number in a paper, open the PDF and check it again**, because most were read through text extracted from the PDF. Bibliographic details (title, page numbers, DOI) also need checking at writing time.
 
 ## A. Flight patterns for estimating wind, drag, sensor offsets

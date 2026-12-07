@@ -1,0 +1,94 @@
+# 3DR Solo quadrotor, flown WITHOUT camera and gimbal. The only airframe of this study.
+# Every value carries its source; "design" = a choice or estimate of this study. Sources read on 2026-12-07:
+#   NASA  Russell, Jung, Willink, Glasner, "Wind Tunnel and Hover Performance Test Results for Multicopter UAS Vehicles",
+#         AHS 72nd Annual Forum, 2016 (full-scale Solo in the US Army 7- by 10-ft wind tunnel)
+#   GR20  Gonzalez-Rocha, De Wekker, Ross, Woolsey, Sensors 20 (2020) 1341 (off-the-shelf Solo, Pixhawk 2.1 Green Cube, ArduCopter)
+#   APP   ArduPilot repository, Tools/Frame_params/Solo-Copter-GreenCube.param (parameters ArduPilot ships for this vehicle)
+#   EK3   ArduPilot repository, libraries/AP_NavEKF3 (AP_NavEKF3.cpp defaults for Copter, AP_NavEKF3_core.cpp, AP_NavEKF3_AirDataFusion.cpp)
+#   PXG   PX4 Gazebo model of the Solo, sitl_gazebo models/solo/solo.sdf (motor constants by L. Meier, 2016)
+#   APD   ArduPilot documentation: "The Cube Overview" and "Solo ArduCopter upgrade" pages
+#   MPU   InvenSense MPU-9250 product specification PS-MPU-9250A-01 rev 1.0, Tables 1 and 2
+#   NEO   u-blox NEO-7 data sheet UBX-13003830, section 1.3
+#   MS    TE MS5611-01BA03 data sheet
+#   ZEP   third-party specification page (wiki.zephyr-sim.com) -- the manufacturer page is no longer online
+
+[constants]
+g = 9.80665
+rho = 1.225              # kg/m^3, sea-level standard air (also the reference density inside EK3)
+
+[airframe]
+name = "3DR-Solo"
+mass = 1.5               # kg, src NASA Table 1 (nominal flight weight 3.3 lb), GR20 section 2.2.1 (1.5 kg); PXG uses 1.47
+rotor_x = 0.14745        # m, rotor position ahead of / behind the centre, src PXG
+rotor_y = 0.14525        # m, rotor position right / left of the centre, src PXG.
+                         # Check: NASA Table 1 rotor-to-rotor 11.5 x 11.5 in = 0.292 m (PXG: 0.295 x 0.291). GR20 quotes a 46 cm diagonal.
+layout = "X"             # src APP (FRAME_CLASS 1 quad, FRAME_TYPE 1 X)
+inertia_kgm2 = [0.011, 0.015, 0.021]   # src PXG. NOT measured in any paper found; the only published values
+
+[drag]                   # force = -(0.5 rho CdA |u| + k_rotor) u, u = air-relative velocity in body axes.
+                         # Same two terms as EK3 drag fusion: bluff body (speed squared) + rotor momentum drag (speed).
+body_CdA = 0.0232        # m^2 = 0.25 ft^2, src NASA Fig. 30 (bare Solo airframe, drag/q at pitch 0 to -10 deg; 0.24-0.26 at 20 and 40 ft/s). READ OFF THE FIGURE
+rotor_k = 0.165          # N s/m, derived from NASA: trim at q = 0.48 lb/ft^2 (22.98 Pa, 6.1 m/s) is pitch -6 deg at 3.3 lb (text, "Trim"):
+                         # total drag = m g tan(6 deg) = 1.546 N; body part q CdA = 0.533 N; rotors = 1.013 N over 6.125 m/s.
+                         # ONE operating point; that this part grows linearly with speed is the momentum-drag model of EK3, not a measurement.
+measured_airspeed_max_mps = 12.2   # src NASA: bulk of the testing at 20 and 40 ft/s. Above 12.2 m/s the model is extrapolation
+sideways_same_as_forward = true    # design: NASA figures show yaw 0 only
+truth_vs_model_rel = 0.15          # design: the filter's drag model is off by up to 15 % per axis
+# EK3 equivalents (parameters a Solo owner would set): EK3_DRAG_BCOEF_X = mass / CdA = 64.7 kg/m^2, EK3_DRAG_MCOEF = rotor_k / mass = 0.110 1/s
+
+[rotor]                  # stock motors 880 KV, 10 in propellers, 4S battery (APP MOT_BAT_VOLT_MAX 16.8)
+thrust_max_N = 10.34     # per rotor, src PXG (motorConstant 8.54858e-06 N s^2/rad^2 at maxRotVelocity 1100 rad/s).
+                         # NASA Fig. 17 measured 5.3 lb (23.6 N) total at 6800 rpm, the highest speed tested, so the real limit is at least 5.9 N per rotor
+moment_constant_m = 0.06 # torque / thrust, src PXG
+time_constant_up_s = 0.0125    # src PXG
+time_constant_down_s = 0.025   # src PXG
+
+[flight]
+tilt_max_deg = 20        # src APP ATC_ANGLE_MAX
+loiter_speed_mps = 13.0  # src APP LOIT_SPEED_MS (fastest speed the autopilot commands in position-controlled flight)
+wp_speed_mps = 3.0       # src APP WP_SPD (speed of autonomous missions as shipped)
+accel_max_mps2 = 2.0     # src APP LOIT_ACC_MAX_M
+pattern_speed_max_mps = 11.0   # design: fastest speed of the sweep pattern, inside the wind-tunnel range
+endurance_min = 25       # manufacturer figure without camera (20 with gimbal and camera), src ZEP and retailer listings; NOT verified from a 3DR document
+top_speed_mps = 24.5     # manufacturer figure (55 mph), src ZEP; not reachable with the 20 deg limit above, not used
+
+[imu]                    # Cube: InvenSense MPU9250 / ICM20948 / ICM20648 as first and third IMU, src APD
+rate_hz = 50             # rate of the averaged samples the filter receives (design)
+gyro_noise_dps_rtHz = 0.01      # src MPU Table 1 -> 0.05 deg/s per 50 Hz sample
+gyro_bias_dps = 5.0             # src MPU Table 1, initial tolerance before calibration
+acc_noise_ug_rtHz = 300         # src MPU Table 2 -> 0.015 m/s^2 per 50 Hz sample (sensor only, no vibration)
+acc_bias_mg = [60, 60, 80]      # src MPU Table 2, initial tolerance before calibration
+acc_sample_noise_mps2 = 0.10    # design: sensor noise plus vibration per 50 Hz sample
+acc_bias_after_cal_mps2 = 0.10  # design: 1-sigma left after the user calibration (IMUs are temperature controlled, src APD)
+gyro_bias_after_cal_dps = 0.10  # design
+
+[mag]                    # stock compass in the right rear leg, src APD (chip not stated in any source found)
+heading_noise_deg = 0.5  # design
+heading_bias_deg = 1.0   # design
+
+[baro]                   # two MS5611, src APD
+noise_m = 0.5            # design (MS data sheet: resolution 0.012 mbar, about 10 cm, at the highest oversampling)
+
+[gnss]                   # u-blox receiver; the model inside the Solo is NOT stated in any source found, NEO-7 values used
+rate_hz = 5              # src GR20 Table 1
+cep_m = 2.5              # src NEO section 1.3 (autonomous, 50 %)
+vel_sigma_mps = 0.1      # src NEO section 1.3 (50 % at 30 m/s)
+white_m = 0.5            # design
+corr_m = 1.5             # design: slowly varying part, correlation time below
+corr_time_s = 60         # design
+
+[ekf3]                   # ArduPilot EKF3 defaults for Copter (APP: AHRS_EKF_TYPE 3). src EK3
+VELNE_M_NSE = 0.3        # m/s
+VELD_M_NSE = 0.5         # m/s
+POSNE_M_NSE = 0.5        # m
+ALT_M_NSE = 2.0          # m, barometer height
+MAG_M_NSE = 0.05         # gauss
+GYRO_P_NSE = 0.015       # rad/s
+ACC_P_NSE = 0.35         # m/s^2
+GBIAS_P_NSE = 0.001      # rad/s^2
+ABIAS_P_NSE = 0.02       # m/s^3
+WIND_P_NSE = 0.2         # m/s^2
+DRAG_M_NSE = 0.5         # m/s^2
+step_s = 0.012           # EKF_TARGET_DT: process noise per step is (step * X_P_NSE)^2, i.e. X_P_NSE * sqrt(step) per sqrt(second)
+horizontal_field_gauss = 0.43   # design: 50 uT total field, 30 deg inclination; turns MAG_M_NSE into a heading noise
+drag_fusion_enabled = true      # design: EK3_DRAG_BCOEF/MCOEF are 0 (off) as shipped; this study switches them on with the values above

@@ -1,5 +1,7 @@
 # Grid run plan (2026-12-06)
 
+> **2026-12-07: the airframe is now the 3DR Solo (`config/uav_solo.toml`).** Numbers and results in this file that come from the earlier airframes are out of date; old results are in `_rac/`.
+
 Status: the small grid and the final grid are implemented (`grid-small.yml`, `grid-final.yml`, `scripts/run_grid.py`); section 7 describes the final grid as built. Time figures in this file were estimates made before the code existed; see section 5 for what was measured.
 
 ## 1. Causal principles (apply to both grids)
@@ -184,7 +186,7 @@ straight on the entry heading all the time and never turns. Blind distance is co
 
 The second trial showed that the reduced filter punished the pattern unfairly: it took the attitude from outside
 with a constant error and modelled the resulting acceleration error as one constant, which is wrong during
-manoeuvres (see [results](results/small_grid_2026-12-06_v2.md)). The filter is now an error-state GNSS/INS filter
+manoeuvres (see [results](../_rac/results/small_grid_2026-12-06_v2.md)). The filter is now an error-state GNSS/INS filter
 with its own attitude: gyro and accelerometer integration, attitude-error, gyro-bias and accelerometer-bias states,
 magnetometer heading with a heading-bias state, barometer height, wind and drag fusion (`sim/nav.py`). New sensor
 models: gyro (bias 0.1 °/s, noise 0.05 °/s per 50 Hz sample), magnetometer heading (bias 1°, noise 0.5°),

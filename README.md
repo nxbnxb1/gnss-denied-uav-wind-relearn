@@ -1,6 +1,6 @@
 # Fly out, re-learn the wind, then fly into the GNSS-denied zone
 
-A simulation study for a quadrotor. This is an **extension** placed on top of a standard filter (PX4 EKF2 style), not a new filter.
+A simulation study for a quadrotor. This is an **extension** placed on top of a standard filter (ArduPilot EKF3 style, the filter of the airframe used: 3DR Solo, 1.5 kg), not a new filter.
 
 ## Idea
 
@@ -24,16 +24,14 @@ A simulation study for a quadrotor. This is an **extension** placed on top of a 
 |---|---|
 | [docs/DESIGN.md](docs/DESIGN.md) | Study design: procedure, grid, baselines, AI module, metrics |
 | [docs/LITERATURE.md](docs/LITERATURE.md) | Papers read in full and what was taken from them |
-| [docs/CONFIG_CHECK.md](docs/CONFIG_CHECK.md) | Results of the UAV configuration check and open points |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture: baseline filter + AI module that reads raw sensor data (v2); [v1](docs/ARCHITECTURE_v1.md) is superseded |
+| [config/uav_solo.toml](config/uav_solo.toml) | The airframe (3DR Solo), its sensors and filter settings, every value with its source; check: `python scripts/check_config.py` |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture: baseline filter + AI module that reads raw sensor data (v2); [v1](_rac/ARCHITECTURE_v1.md) is superseded |
 | [docs/GRID_PLAN.md](docs/GRID_PLAN.md) | Plan for the small (trial) grid and the final grid, causal principles |
-| [docs/results/](docs/results/) | Reports of grid runs, with a reading of each result |
-| [docs/SIM.md](docs/SIM.md) | Flight simulation: dynamics, controller, test-flight results |
+| [_rac/](_rac/) | Old results from earlier airframes; kept for the record only, not to be used |
 | [sim/](sim/) | Simulator: vehicle and controller (`quad.py`), wind (`wind.py`), sensors and navigation filter (`nav.py`), observer (`observer.py`), AI module (`ai.py`), one full flight (`flight.py`) |
 | [scripts/run_grid.py](scripts/run_grid.py), [scripts/merge_grid.py](scripts/merge_grid.py) | Run one shard of an experiment grid; merge shards into a report with paired statistics |
 | [scripts/gen_train.py](scripts/gen_train.py), [scripts/train_ai.py](scripts/train_ai.py) | Generate Dryden training flights; train the AI module |
 | [.github/workflows/](.github/workflows/) | `wind-data` (download measured wind into the Actions cache), `grid-small` (trial grid on 20 parallel shards) |
-| [config/uav.toml](config/uav.toml) | UAV and sensor configuration, each value with its source |
 | [scripts/check_config.py](scripts/check_config.py) | Consistency check of the configuration |
 | [refs/README.md](refs/README.md) | Reference list and reading status |
 
@@ -47,7 +45,7 @@ A simulation study for a quadrotor. This is an **extension** placed on top of a 
 
 ## Status
 
-The full pipeline exists in simulation: vehicle, controller, sensors, navigation filter, observer, AI module, blind flight, and the trial grid workflow. Results so far come only from the trial grid and are preliminary: the first two trial runs showed no gain from the pattern or the AI module, but the second one traced this to a limit of the reduced navigation filter used then (see [docs/results/](docs/results/)); the filter has since been replaced by an error-state GNSS/INS filter and the runs are being repeated. No claim in this repository has been verified outside simulation.
+The full pipeline exists in simulation. On 2026-12-07 the airframe was changed to the 3DR Solo and the sensors and filter settings were re-derived for it (`config/uav_solo.toml`). No result exists yet for this airframe; all earlier results are in `_rac/` and must not be used.
 
 ## Run
 

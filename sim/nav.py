@@ -1,34 +1,39 @@
 """Sensor error models and the navigation filter.
 
-The filter is an error-state EKF written for this study, with the structure of a standard GNSS/INS filter such as
-PX4 EKF2: strapdown integration of gyro and accelerometer, attitude-error states, gyro and accelerometer bias
+The filter is an error-state EKF written for this study, with the structure and the default noise settings of the
+filter the 3DR Solo flies with, ArduPilot EKF3 (config/uav_solo.toml, section [ekf3]): strapdown integration of gyro and accelerometer, attitude-error states, gyro and accelerometer bias
 states, GNSS position/velocity fusion, magnetometer heading fusion with a heading-bias state, barometer height,
-wind states and multirotor drag fusion (body x/y specific force = drag + accelerometer bias).
+wind states and multirotor drag fusion (body x/y specific force = drag + accelerometer bias; drag = bluff body +
+rotor momentum drag as in EK3, but with |u| u instead of EK3's per-axis |u_x| u_x).
 Simplifications, stated openly: no innovation gates, no delayed-time horizon, no earth rotation, the magnetometer
-is reduced to a heading measurement with a constant bias, the barometer has white noise only.
+is reduced to a heading measurement with a constant bias (EK3 on a copter fuses the 3-axis field in flight), the
+barometer has white noise only, one IMU instead of the Cube's three, GNSS height is not fused (as in EK3).
 
 Nominal state: attitude R (body to NED) and x (20):
   th(3) attitude error (always zero after an update), v(3) velocity NED, p(3) position NED, bg(3) gyro bias,
-  ba(3) accelerometer bias, w(2) wind NE, bmag(1) heading bias of the magnetometer, k(2) drag coefficient over
-  mass for body x/y [1/m]. In the baseline k is a fixed parameter (zero variance).
-All noise parameters below are design choices unless a source is given in config/uav.toml.
+  ba(3) accelerometer bias, w(2) wind NE, bmag(1) heading bias of the magnetometer, k(2) drag scale for body x/y
+  (true drag / nominal drag, nominal 1). k is a fixed parameter (zero variance).
 """
 import numpy as np
 
 from . import quad
 
-K_NOM = quad.DRAG[:2] / quad.M               # nominal drag coefficient over mass [1/m quadratic, 1/s linear]
-DP = quad.DRAG_P                             # drag exponent: specific force = -k |u|^(DP-1) u
+_E, _S = quad.CFG["ekf3"], quad.CFG
+K_NOM = np.ones(2)                           # nominal drag scale
 N = 20
 ITH, IV3, IP3, IBG, IBA, IW, IMAG, IK = (slice(0, 3), slice(3, 6), slice(6, 9), slice(9, 12), slice(12, 15),
                                          slice(15, 17), slice(17, 18), slice(18, 20))
 IV, IP, IBM = slice(3, 5), slice(6, 8), slice(12, 14)   # horizontal velocity, horizontal position, accel bias x/y
 THETA = np.array([15, 16, 18, 19, 12, 13])   # filter indices of theta = [w(2), k(2), accel bias x/y]
-Q_WIND = 0.05                                # m/s/sqrt(s), default wind process noise (PX4 EKF2_WIND_NSD default value)
-R_DRAG = 0.2 ** 2                            # (m/s^2)^2, drag measurement noise per axis
-R_GNSS = np.array([1.5, 1.5, 3.0, 0.1, 0.1, 0.2]) ** 2      # position NED [m], velocity NED [m/s]
-R_MAG = np.deg2rad(1.0) ** 2
-R_BARO = 1.0 ** 2
+_RT = np.sqrt(_E["step_s"])                  # EK3 adds (step * X_P_NSE)^2 per step = (X_P_NSE * sqrt(step))^2 per second
+Q_WIND = _E["WIND_P_NSE"] * _RT              # m/s/sqrt(s)
+Q_ATT, Q_VEL = _E["GYRO_P_NSE"] * _RT, _E["ACC_P_NSE"] * _RT            # rad/sqrt(s), m/s/sqrt(s)
+Q_BG, Q_BA = _E["GBIAS_P_NSE"] * _RT, _E["ABIAS_P_NSE"] * _RT           # rad/s/sqrt(s), m/s^2/sqrt(s)
+R_DRAG = _E["DRAG_M_NSE"] ** 2               # (m/s^2)^2, drag measurement noise per axis
+# position NED [m], velocity NED [m/s]; EK3 takes height from the barometer, so the GNSS height gets no weight
+R_GNSS = np.array([_E["POSNE_M_NSE"], _E["POSNE_M_NSE"], 1e3, _E["VELNE_M_NSE"], _E["VELNE_M_NSE"], _E["VELD_M_NSE"]]) ** 2
+R_MAG = (_E["MAG_M_NSE"] / _E["horizontal_field_gauss"]) ** 2          # rad^2, heading noise equivalent to the field noise
+R_BARO = _E["ALT_M_NSE"] ** 2
 G3 = np.array([0.0, 0.0, quad.G])
 DEG = np.pi / 180
 
@@ -49,13 +54,18 @@ class Sensors:
 
     def __init__(self, rng, scale=1.0):
         self.rng, self.s = rng, scale
-        self.ba = rng.normal(0, 0.10 * scale, 3)                              # accelerometer bias after calibration [m/s^2]
-        self.bg = rng.normal(0, 0.10 * DEG * scale, 3)                        # gyro bias after calibration [rad/s]
-        self.bmag = float(rng.normal(0, 1.0 * DEG * scale))                   # heading bias of the magnetometer [rad]
+        i, g, m = _S["imu"], _S["gnss"], _S["mag"]
+        self.ba = rng.normal(0, i["acc_bias_after_cal_mps2"] * scale, 3)       # accelerometer bias after calibration [m/s^2]
+        self.bg = rng.normal(0, i["gyro_bias_after_cal_dps"] * DEG * scale, 3) # gyro bias after calibration [rad/s]
+        self.bmag = float(rng.normal(0, m["heading_bias_deg"] * DEG * scale))  # heading bias of the magnetometer [rad]
+        self.sig_mag = m["heading_noise_deg"] * DEG * scale
         self.att0 = rng.normal(0, [0.5, 0.5, 0.0]) * DEG * scale              # initial tilt error of the filter [rad]
-        self.gbias = rng.normal(0, 1.5 * scale, 3) * np.array([1, 1, 2])      # correlated GNSS position error [m]
-        self.sig_acc = 0.10 * scale                                           # noise of one 50 Hz accelerometer average
-        self.sig_gyro = 0.05 * DEG * scale                                    # noise of one 50 Hz gyro average [rad/s]
+        self.g_corr, self.g_white, self.g_vel = g["corr_m"] * scale, g["white_m"] * scale, g["vel_sigma_mps"] * scale
+        self.g_phi = np.exp(-(1.0 / g["rate_hz"]) / g["corr_time_s"])
+        self.gbias = rng.normal(0, self.g_corr, 3) * np.array([1, 1, 2])      # correlated GNSS position error [m]
+        self.sig_acc = i["acc_sample_noise_mps2"] * scale                     # noise of one 50 Hz accelerometer sample
+        self.sig_gyro = i["gyro_noise_dps_rtHz"] * np.sqrt(i["rate_hz"] / 2) * DEG * scale   # one 50 Hz gyro sample [rad/s]
+        self.sig_baro = _S["baro"]["noise_m"] * scale
 
     def accel(self, sf):
         return sf + self.rng.normal(0, self.sig_acc, 3) + self.ba
@@ -64,16 +74,16 @@ class Sensors:
         return om + self.rng.normal(0, self.sig_gyro, 3) + self.bg
 
     def mag(self, R):
-        return yaw_of(R) + self.bmag + self.rng.normal(0, 0.5 * DEG * self.s)
+        return yaw_of(R) + self.bmag + self.rng.normal(0, self.sig_mag)
 
     def baro(self, p):
-        return p[2] + self.rng.normal(0, 0.5 * self.s)
+        return p[2] + self.rng.normal(0, self.sig_baro)
 
     def gnss(self, p, v):
-        phi = np.exp(-0.2 / 60.0)                                             # 5 Hz samples, 60 s correlation time
-        self.gbias = phi * self.gbias + np.sqrt(1 - phi * phi) * self.rng.normal(0, 1.5 * self.s, 3) * np.array([1, 1, 2])
-        return (p + self.gbias + self.rng.normal(0, 0.5 * self.s, 3),
-                v + self.rng.normal(0, 0.05 * self.s, 3) * np.array([1, 1, 2]))
+        phi = self.g_phi
+        self.gbias = phi * self.gbias + np.sqrt(1 - phi * phi) * self.rng.normal(0, self.g_corr, 3) * np.array([1, 1, 2])
+        return (p + self.gbias + self.rng.normal(0, self.g_white, 3),
+                v + self.rng.normal(0, self.g_vel, 3) * np.array([1, 1, 2]))
 
     def initial_attitude(self, R):
         """Attitude the filter starts with: true tilt plus a small error, heading read from the magnetometer."""
@@ -95,9 +105,8 @@ class EKF:
         self.r_drag = R_DRAG
         self.wind_truth = None                 # oracle only: callable giving the true wind
         self.t = 0.0
-        # velocity: 0.015 m/s/sqrt(s) = the accelerometer sample noise (0.10 m/s^2 per 0.02 s sample), not inflated
-        self.Q = np.concatenate([np.full(3, 2e-4 ** 2), np.full(3, 0.015 ** 2), np.zeros(3), np.full(3, 1e-5 ** 2),
-                                 np.full(3, 1e-3 ** 2), np.zeros(2), [1e-5 ** 2], np.zeros(2)])   # per second
+        self.Q = np.concatenate([np.full(3, Q_ATT ** 2), np.full(3, Q_VEL ** 2), np.zeros(3), np.full(3, Q_BG ** 2),
+                                 np.full(3, Q_BA ** 2), np.zeros(2), [1e-5 ** 2], np.zeros(2)])   # per second
 
     def predict(self, a_m, w_m, dt):
         x, R = self.x, self.R
@@ -154,9 +163,9 @@ class EKF:
         u = Rt @ (x[IV3] - np.array([x[15], x[16], 0.0]))
         un = np.sqrt(u @ u) + 1e-9
         k = x[IK]
-        g = un ** (DP - 1)
+        g = quad.drag_gain(un)
         h = -k * g * u[:2] + x[IBM]
-        dh_du = -(k[:, None]) * (g * np.eye(2, 3) + (DP - 1) * un ** (DP - 3) * np.outer(u[:2], u))      # 2x3
+        dh_du = -(k[:, None]) * (g * np.eye(2, 3) + (quad.KB / un) * np.outer(u[:2], u))                  # 2x3
         H = np.zeros((2, N))
         H[:, ITH] = dh_du @ quad.hat(u)
         H[:, IV3] = dh_du @ Rt

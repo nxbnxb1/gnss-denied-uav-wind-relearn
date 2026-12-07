@@ -1,5 +1,7 @@
 # Study design
 
+> **2026-12-07: the airframe is now the 3DR Solo (`config/uav_solo.toml`).** Numbers and results in this file that come from the earlier airframes are out of date; old results are in `_rac/`.
+
 Version 0.1, 2026-12-06. Items marked "open" are not yet decided.
 
 ## 1. Flight procedure

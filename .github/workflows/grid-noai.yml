@@ -10,8 +10,8 @@ on:
         description: Grid ("noai" = 8 m/s, "noai2" = 5 and 8 m/s)
         default: "noai"
       uav:
-        description: Airframe file in config/ ("uav_small" = ENAC 0.547 kg, "uav" = SK8 7.9 kg)
-        default: "uav_small"
+        description: Airframe file in config/ ("uav_solo" = 3DR Solo 1.5 kg, the only one)
+        default: "uav_solo"
 permissions:
   contents: read
 env:

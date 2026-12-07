@@ -1,7 +1,9 @@
 # Architecture v2: baseline filter + AI module on raw sensor data (2026-12-06)
 
+> **2026-12-07: the airframe is now the 3DR Solo (`config/uav_solo.toml`).** Numbers and results in this file that come from the earlier airframes are out of date; old results are in `_rac/`.
+
 Status: implemented in `sim/ai.py`, `sim/flight.py`; first trial results pending. Replaces
-[ARCHITECTURE_v1.md](ARCHITECTURE_v1.md).
+[ARCHITECTURE_v1.md](../_rac/ARCHITECTURE_v1.md).
 
 ## Why v1 was dropped
 
