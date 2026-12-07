@@ -29,9 +29,6 @@ T_DET = 5.0                  # s, blind flight into the denied zone before the l
 D_OUT_MIN = 200.0            # m, shortest distance flown back out of the denied zone before the pattern starts
 T_APP = float(os.environ.get("T_APP") or 30.0)  # env T_APP: sensitivity runs only
 #                # s, shortest straight flight at the entry speed before the second crossing (run-up)
-# env BLIND_TURN = "time [s],heading change [deg]": diagnostic runs only; one turn inside the denied zone (speed kept)
-_BT = os.environ.get("BLIND_TURN") or ""
-BLIND_TURN = tuple(float(x) for x in _BT.split(",")) if _BT else None
 MARGIN = 30.0                # m, the pattern and the turn towards the boundary stay at least this far outside
 A_RUN = 1.5                  # m/s^2, speed change
 A_TURN = 2.0                 # m/s^2, centripetal acceleration in turns
@@ -366,7 +363,7 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
     p_sp, v_sp, a_sp = np.array([0, 0, -ALT]), np.array([V_D * d[0], V_D * d[1], 0.0]), np.zeros(3)
     acc = np.zeros(3); gyr = np.zeros(3)
     out = {}
-    path0, t0b, p_leg = 0.0, 0.0, p0_true
+    path0, t0b = 0.0, 0.0
     t_h = state["t_h"]
     n = int(round(t_max / DT))
     if model is not None:
@@ -375,8 +372,7 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
     for k in range(n):
         tb = k * DT
         if turn is not None and k == int(round(turn[0] / DT)):
-            path0, p_leg = path0 + float((q.p[:2] - p_leg) @ d), q.p[:2].copy()
-            p0_est, t0b = p0_est + V_D * tb * d, tb
+            p0_est, path0, t0b = p0_est + V_D * tb * d, V_D * tb, tb
             psi_d, V_D = psi_d + turn[1], turn[2]
             d = np.array([np.cos(psi_d), np.sin(psi_d)])
             v_sp[:2] = V_D * d
@@ -411,12 +407,12 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
                     trace.append((tb + DT, e @ d, e @ n_, ev @ d, ev @ n_, ew @ d, ew @ n_, *att_error(ekf.R, q.R)))
                 for hw in HALF_W:
                     if hw not in out and err > hw:
-                        out[hw] = (path0 + float((q.p[:2] - p_leg) @ d), tb, 0)
+                        out[hw] = (float((q.p[:2] - p0_true) @ d), tb, 0)
                 if stop and len(out) == len(HALF_W):
                     break
     for hw in HALF_W:
         if hw not in out:
-            out[hw] = (path0 + float((q.p[:2] - p_leg) @ d), t_max, 1)         # censored: still inside at the time limit
+            out[hw] = (float((q.p[:2] - p0_true) @ d), t_max, 1)         # censored: still inside at the time limit
     return out
 
 
@@ -505,8 +501,7 @@ def _one_flight(spec, case, info, series, wind, truth, lead, models):
         ekf, model = configure(method, state, obs, truth, wind, models)
         est = ekf.x.copy()
         tilt, yaw = att_error(ekf.R, state["q"].R)
-        turn = None if BLIND_TURN is None else (BLIND_TURN[0], np.deg2rad(BLIND_TURN[1]), spec["V_D"])
-        res = blind_leg(state, ekf, wind, spec["V_D"], truth.psi_d, model, turn=turn)
+        res = blind_leg(state, ekf, wind, spec["V_D"], truth.psi_d, model)
         row = dict(base, method=method, sat_frac=state["sat_frac"], t_blind=round(state["t_h"], 2),   # wind time at which this arm goes blind
                   
                    err_w=float(np.linalg.norm(est[IW] - w_h)),

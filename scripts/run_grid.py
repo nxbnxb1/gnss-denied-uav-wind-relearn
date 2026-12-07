@@ -172,8 +172,8 @@ if __name__ == "__main__":
     keys = sorted({k for r in rows for k in r})
     out = pathlib.Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["commit", "grid", "uav", "t_app", "acc_bias", "blind_turn", "shard", "planned", "done"] + keys)
+        w = csv.DictWriter(f, fieldnames=["commit", "grid", "uav", "t_app", "acc_bias", "shard", "planned", "done"] + keys)
         w.writeheader()
         for r in rows:
-            w.writerow(dict(r, commit=commit, grid=a.grid, uav=flight.quad.UAV, t_app=flight.T_APP, acc_bias=flight.nav_acc_bias(), blind_turn=os.environ.get("BLIND_TURN") or "none", shard=a.shard, planned=n_mine, done=done))
+            w.writerow(dict(r, commit=commit, grid=a.grid, uav=flight.quad.UAV, t_app=flight.T_APP, acc_bias=flight.nav_acc_bias(), shard=a.shard, planned=n_mine, done=done))
     print(f"shard {a.shard}/{a.of}: {done}/{n_mine} flights in {len(mine)} wind cases ({sum(len(g) for g in groups)} flights total), {len(rows)} rows, {(time.time() - t0) / 60:.1f} min")

@@ -1,5 +1,5 @@
 name: grid-noai
-run-name: grid-noai ${{ inputs.grid }} run-up ${{ inputs.t_app }} s, acc bias ${{ inputs.acc_bias }}, blind turn ${{ inputs.blind_turn || 'none' }}
+run-name: grid-noai ${{ inputs.grid }} run-up ${{ inputs.t_app }} s, acc bias ${{ inputs.acc_bias }}
 # The trial design without the AI module: navigation filter only, "pattern vs straight on". No training, so it is fast.
 on:
   workflow_dispatch:
@@ -19,9 +19,6 @@ on:
       acc_bias:
         description: Accelerometer bias after calibration, 1-sigma [m/s^2] (default of the study 0.10)
         default: "0.10"
-      blind_turn:
-        description: Diagnostic only. One turn in blind flight as "time s,heading change deg" (empty = straight, the study)
-        default: ""
 permissions:
   contents: read
 env:
@@ -29,7 +26,6 @@ env:
   UAV_CONFIG: ${{ inputs.uav }}
   T_APP: ${{ inputs.t_app }}
   ACC_BIAS: ${{ inputs.acc_bias }}
-  BLIND_TURN: ${{ inputs.blind_turn }}
 jobs:
   smoke:
     runs-on: ubuntu-latest

@@ -108,7 +108,7 @@ if __name__ == "__main__":
     P = print
     shards = {r["shard"]: (int(r["done"]), int(r["planned"])) for r in rows}
     done, planned = sum(v[0] for v in shards.values()), sum(v[1] for v in shards.values())
-    P(f"# Grid report\n\nCommit `{rows[0]['commit']}`, grid `{rows[0]['grid']}`, airframe `{rows[0].get('uav', 'uav')}`, run-up {rows[0].get('t_app', '?')} s, accelerometer bias {rows[0].get('acc_bias', '?')} m/s^2, turn in blind flight (time s, deg): {rows[0].get('blind_turn', 'none')}. Flights finished: {done} of {planned} planned in {len(shards)} shards; "
+    P(f"# Grid report\n\nCommit `{rows[0]['commit']}`, grid `{rows[0]['grid']}`, airframe `{rows[0].get('uav', 'uav')}`, run-up {rows[0].get('t_app', '?')} s, accelerometer bias {rows[0].get('acc_bias', '?')} m/s^2. Flights finished: {done} of {planned} planned in {len(shards)} shards; "
       f"{len(rows)} result rows; {len(errs)} flights raised an error.\n")
     sets = defaultdict(int)
     for fl in by_flight.values():
