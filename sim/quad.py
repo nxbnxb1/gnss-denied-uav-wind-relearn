@@ -29,9 +29,13 @@ TILT_MAX = np.deg2rad(CFG["flight"]["tilt_max_deg"])
 TAN_TILT = float(np.tan(TILT_MAX))
 E3 = np.array([0.0, 0.0, 1.0])
 
-# rotors: front-right, back-left (counter-clockwise), front-left, back-right (clockwise)
-_a = ARM / np.sqrt(2)
-_X, _Y, _S = np.array([_a, -_a, _a, -_a]), np.array([_a, -_a, -_a, _a]), np.array([1.0, 1.0, -1.0, -1.0])
+if CFG["airframe"].get("layout", "X") == "+":
+    # rotors: front, back (one sense of rotation), right, left (the other)
+    _X, _Y, _S = np.array([ARM, -ARM, 0.0, 0.0]), np.array([0.0, 0.0, ARM, -ARM]), np.array([1.0, 1.0, -1.0, -1.0])
+else:
+    # rotors: front-right, back-left (counter-clockwise), front-left, back-right (clockwise)
+    _a = ARM / np.sqrt(2)
+    _X, _Y, _S = np.array([_a, -_a, _a, -_a]), np.array([_a, -_a, -_a, _a]), np.array([1.0, 1.0, -1.0, -1.0])
 ALLOC = np.array([np.ones(4), -_Y, _X, _S * K_Q])               # [T, tau_x, tau_y, tau_z] = ALLOC @ rotor forces
 ALLOC_INV = np.linalg.inv(ALLOC)
 
