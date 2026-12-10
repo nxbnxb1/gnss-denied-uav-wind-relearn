@@ -51,14 +51,11 @@ rt = math.sqrt(ek["step_s"])
 print(f"EK3 process noise per sqrt(second): attitude {ek['GYRO_P_NSE'] * rt:.2e} rad, velocity {ek['ACC_P_NSE'] * rt:.3f} m/s, wind {ek['WIND_P_NSE'] * rt:.3f} m/s")
 for v in (2, 5, 8, 11):
     print(f"  {v:>2} m/s airspeed: drag {drag(v):.2f} N, tilt {tilt(v):.1f} deg, rotor part {100 * dr['rotor_k'] * v / drag(v):.0f} %")
-print("RESULT:", "all passed" if ok else "some checks failed")
-sys.exit(0 if ok else 1)
 
 # pattern geometry (kinematic reference only, no flight): every pattern, cycle count and blind speed must be feasible
-import pathlib
-import sys
+import pathlib  # noqa: E402
 
-import numpy as np
+import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 from sim import flight  # noqa: E402
@@ -78,3 +75,6 @@ for pat in flight.PATTERNS:
             check(f"{pat} x{n_c} at {v_d:.0f} m/s: speed within {flight.V_LO:.0f}..{flight.V_HI:.0f} m/s after the first 10 s, turn within the limit",
                   sp[1000:].min() > flight.V_LO - 0.05 and sp.max() < max(flight.V_HI, flight.V_LEAD) + 0.05 and lat.max() <= flight.A_TURN + 0.05,
                   f"{sp[1000:].min():.2f}..{sp.max():.2f} m/s, {lat.max():.2f} m/s^2")
+
+print("RESULT:", "all passed" if ok else "some checks failed")
+sys.exit(0 if ok else 1)
