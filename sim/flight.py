@@ -222,7 +222,12 @@ def make_wind(rng, case, measured=None):
     if case["kind"] == "dryden":
         direction = rng.uniform(0, 2 * np.pi)
         return dryden(rng, T, case["mean"], direction, case.get("intensity", 1.0)), {"wind_start": -1.0}
-    start, x = measured.random_segment(rng, case["set"], case["day"], T)
+    if "start" in case:                                                    # chosen segment (config/wind_cases.json)
+        start, x = case["start"], measured.segment(case["set"], case["day"], case["start"], T)
+        if x is None:
+            start = None
+    else:
+        start, x = measured.random_segment(rng, case["set"], case["day"], T)
     return x, {"wind_start": -1.0 if start is None else start}
 
 
