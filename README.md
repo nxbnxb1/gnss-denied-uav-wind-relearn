@@ -54,8 +54,23 @@ The full plan (scenario, patterns, grid, analysis, known limits) is in [docs/PLA
 
 ## Status
 
-2026-12-10: the plan is final and the code implements it. Results of the final grid will be placed in
-`docs/results/`. Everything older is in `_rac/` and must not be used.
+2026-12-10: the final grid was flown (run 48475260179, commit 612c6e9): 2160 flights on 15 measured wind cases, none failed.
+Report: [docs/results/final_grid_2026-12-10.md](docs/results/final_grid_2026-12-10.md), all cells in
+[final_grid_2026-12-10_cells.csv](docs/results/final_grid_2026-12-10_cells.csv), learning curve in
+[docs/figures/learning_curve.pdf](docs/figures/learning_curve.pdf).
+
+Median difference in blind distance within a flight, W = 100 m, 95 % interval over wind cases:
+
+| Comparison | Difference |
+|---|---|
+| Pattern + AI filter vs baseline (D vs A) | +3 % [+1, +4] |
+| AI filter on the straight-on vehicle (B vs A) | +1 % [+0, +3] |
+| Pattern with the default filter (C vs A) | +1 % [-1, +2] |
+| Fine-tuning in flight | 0 % |
+| Oracle that is given the true wind, straight on vs baseline | +43 % [+14, +84] |
+
+The pattern halves the wind error at the boundary, but the blind distance hardly changes; the blind speed is what
+moves the distance most. Everything older is in `_rac/` and must not be used.
 
 ## Run
 

@@ -13,7 +13,7 @@ out = sys.argv[2] if len(sys.argv) > 2 else "learning_curve"
 st = np.array(h["steps"]) * h["flights_per_step"]
 T = h["loss_times_s"]
 plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
-fig, ax = plt.subplots(1, 3, figsize=(13.5, 4.0), constrained_layout=True)
+fig, ax = plt.subplots(1, 3, figsize=(13.5, 5.0), constrained_layout=True)
 c_ai, c_def, c_tr = "#1b6ca8", "#d1495b", "#8d99ae"
 ax[0].plot(st, [v["loss"] for v in h["val"]], color=c_ai, lw=2, label="validation flights, filter tuned by the AI")
 tr = [(s, t) for s, t in zip(st, h["train"]) if t is not None]
@@ -30,7 +30,8 @@ for k, (name, col) in enumerate((("attitude", "#6a4c93"), ("velocity", "#1982c4"
     ax[2].plot(st, [v["f1"][k] for v in h["val"]], color=col, lw=1.5, ls=":", label=f"{name}, after 150 s blind")
 ax[2].axhline(1.0, color="k", lw=0.8)
 ax[2].set_yscale("log"); ax[2].set_ylabel("process noise / EK3 default"); ax[2].set_title("What the AI sets (mean factor)")
-for a in ax:
-    a.set_xlabel("training flights used"); a.grid(alpha=0.25); a.legend(frameon=False, fontsize=8)
+for a in ax:                                                     # legends below the panels: they never cover a curve
+    a.set_xlabel("training flights used"); a.grid(alpha=0.25)
+    a.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2 if a is not ax[0] else 1)
 fig.savefig(out + ".pdf"); fig.savefig(out + ".png", dpi=130)
 print("stop:", h["stop"] or "time budget", "| steps:", h["steps"][-1], "| best val:", min(v["loss"] for v in h["val"]), "| default:", h["baseline"]["loss"])
