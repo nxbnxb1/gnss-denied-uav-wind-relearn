@@ -7,7 +7,7 @@ on:
     inputs:
       n_train:
         description: Number of Dryden training flights
-        default: "4000"
+        default: "3000"
       train_hours:
         description: Time budget of each of the three training jobs [h]
         default: "5.0"

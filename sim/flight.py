@@ -498,7 +498,9 @@ def training_sample(seed, net=None, t_blind=ai_mod.TRAIN_BLIND):
     switched on, true position as the label) and the number of ticks before GNSS is gone.
     With net = None the default filter flies the blind part and the AI only records."""
     rng = np.random.default_rng([977, seed])
-    case = {"kind": "dryden", "mean": float(rng.uniform(0, 10)), "intensity": float(rng.uniform(0.5, 2.0)), "id": seed}
+    # mean wind 0-7 m/s and intensity 0.3-1.5 (design): gust standard deviation up to about 1.7 m/s per axis, the range
+    # of the measured sets (docs/results/wind_cases_2026-12-10.md); wind statistics only, no flight result was used
+    case = {"kind": "dryden", "mean": float(rng.uniform(0, 7)), "intensity": float(rng.uniform(0.3, 1.5)), "id": seed}
     series, _ = make_wind(rng, case)
     wind = Wind(series)
     truth = Truth(rng)

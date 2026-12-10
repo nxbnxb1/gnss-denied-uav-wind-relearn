@@ -33,7 +33,7 @@ FT_T = (50, 100, 150)           # hidden ticks at which the position is compared
 FT_MAX_WIN, FT_STEPS, FT_LR = 16, 3, 3e-3
 TRAIN_BLIND = 150.0             # s of blind flight in a training flight
 LOSS_T = (30.0, 60.0, 90.0, 120.0, 150.0)   # blind times at which the position error is penalised
-GRAD_TICKS = 500                # gradient is taken through the last 100 s before the boundary and the blind part
+GRAD_TICKS = 250                # gradient is taken through the last 50 s before the boundary and the blind part (memory)
 Q0 = np.array([nav.Q_ATT, nav.Q_VEL, nav.Q_WIND])   # EK3 defaults, per sqrt(second)
 N = nav.N
 

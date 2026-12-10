@@ -21,7 +21,7 @@ import torch
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 from sim import ai
 
-BS, N_WORK = 12, os.cpu_count() or 4      # flights per worker batch; one optimiser step uses N_WORK batches
+BS, N_WORK = 8, os.cpu_count() or 4       # flights per worker batch (memory: about 2 GB per worker); one optimiser step uses N_WORK batches
 LR, CLIP = 2e-3, 1.0
 EVAL_EVERY, N_VAL = 5, 48
 PLATEAU = dict(min_steps=60, window=5, back=12, rel=0.01)   # flat = the mean of the last 5 evaluations is not 1 % below the mean 12 evaluations earlier

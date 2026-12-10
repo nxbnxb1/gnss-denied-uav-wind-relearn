@@ -58,7 +58,7 @@ factor 1 three times, i.e. exactly the default filter (checked in `scripts/run_g
   velocity and position innovations, air-relative speed estimated by the filter, time without GNSS.
 - It is switched on when the loss has been noticed (first GNSS fix after the outage) and stays on in blind flight.
   On the straight-on vehicle it is switched on at the same moment.
-- Training: Dryden wind only (`scripts/gen_train.py`, `scripts/train_ai.py`). The loss is the growth of the
+- Training: Dryden wind only (`scripts/gen_train.py`, `scripts/train_ai.py`), mean wind 0-7 m/s and intensity 0.3-1.5 so that the gusts cover the range seen in the measured sets (wind statistics only). The loss is the growth of the
   position error in blind flight divided by the blind time, at 30, 60, 90, 120 and 150 s. The filter is
   re-implemented in PyTorch so that the gradient can be taken through it; `scripts/check_ai.py` checks that this
   copy reproduces the numpy filter (also on a full simulated flight). Training stops when the error on the
@@ -123,5 +123,5 @@ sensor errors and the drag error, shared by all its flights.
 
 ## 10. Where it runs
 
-Everything heavy runs on GitHub Actions, workflow `grid-final`: quick checks, 4000 training flights on 20 runners,
+Everything heavy runs on GitHub Actions, workflow `grid-final`: quick checks, 3000 training flights on 20 runners,
 up to three training jobs in a row, the learning curve, the grid on 20 runners, one merged report.
