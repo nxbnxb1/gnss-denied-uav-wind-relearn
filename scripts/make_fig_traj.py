@@ -81,7 +81,7 @@ def main():
     import matplotlib.pyplot as plt
     plt.rcParams.update({"font.size": 9, "axes.spines.top": False, "axes.spines.right": False, "pdf.fonttype": 42})
     fig = plt.figure(figsize=(11, 13.5))
-    gs = fig.add_gridspec(4, 2, height_ratios=[1.25, 1, 1, 1], hspace=0.8, wspace=0.2, left=0.07, right=0.98, top=0.96, bottom=0.09)
+    gs = fig.add_gridspec(4, 2, height_ratios=[1.25, 1, 1, 1], hspace=0.8, wspace=0.2, left=0.07, right=0.98, top=0.955, bottom=0.09)
 
     ax = fig.add_subplot(gs[0, :])
     f = pick[1]; g = f["gnss"]; k1, k2 = f["k"]
@@ -101,7 +101,7 @@ def main():
     ax.set_ylim(max(g[:, 1].max(), 60) + pad, min(g[:, 1].min(), -60) - pad)          # east to the right of the track = down
     ax.text(x_hi - 8, ax.get_ylim()[1] + 12, "vùng mất GNSS", ha="right", va="top", color="#555555")
     ax.set_xlabel("dọc đường bay [m] (0 = ranh giới)"); ax.set_ylabel("ngang đường bay [m]")
-    ax.set_title(f"Toàn bộ quy trình của nhánh bay hình, nhìn từ trên xuống (đường bay thật; gió {f['case']['set']} {f['case']['day']})", loc="left", fontweight="bold")
+    fig.text(0.07, 0.975, f"Quy trình của nhánh bay hình, nhìn từ trên xuống (đường bay thật; gió {f['case']['set']} {f['case']['day']})", fontweight="bold", fontsize=10)
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=3, frameon=False)
 
     names = ("Ca bay mù ngắn", "Ca điển hình", "Ca bay mù dài")
