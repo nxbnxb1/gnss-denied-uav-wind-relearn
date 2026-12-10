@@ -1,103 +1,409 @@
-"""The AI extension: a small network that reads RAW sensor data and acts as a virtual sensor for the filter.
+"""The AI extension: a small recurrent network that TUNES the navigation filter. It estimates nothing itself.
 
-Input: the 5 Hz sensor log since the start of the pattern (GNSS velocity while available, accelerometer, the autopilot's attitude,
-and the plain time-integral of the accelerometer). It does not see any output of the navigation filter or of the
-batch observer. Output: wind, drag coefficient, accelerometer bias and how sure it is of each.
-The filter fuses these numbers like any other measurement, weighted by the stated uncertainty.
+The filter (sim/nav.py) keeps estimating attitude, velocity, position, sensor biases and wind with unchanged
+equations. Every 2 s the network reads a summary of the last 2 s (accelerometer, gyro, the filter's innovations,
+whether GNSS is there, air-relative speed, time without GNSS) and sets three numbers for the next 2 s: the process
+noise of attitude, of velocity and of wind, each as a factor between 1/10 and 10 on the EK3 default. An untrained
+network gives factor 1 three times, i.e. exactly the default filter.
 
-Structure: shared 1-D convolutional trunk, a coarse wind estimate that selects the wind band, and one small head
-per wind band (two neighbouring bands are blended). torch is imported only inside the functions that need it.
+It is switched on when the GNSS loss is noticed (first GNSS fix after the outage) and stays on in blind flight.
+Training (scripts/train_ai.py): Dryden wind only. The filter is re-implemented here in PyTorch (same equations,
+checked against sim/nav.py to round-off) so that the gradient of the blind position error with respect to the
+network can be computed through the filter. A recorded flight is replayed: the sensor data of the blind part were
+recorded with the default filter in the control loop (open-loop approximation, stated in the report).
+Fine-tuning in flight (Tuner.finetune): while GNSS is there the vehicle hides GNSS from itself on recorded
+windows, compares the resulting position with GNSS and takes a few gradient steps on the output layer. The change
+is kept only if it does not make windows that were not used for the steps worse.
+All numbers below are own design choices.
 """
+import copy
+
 import numpy as np
 
-from .nav import K_NOM
+from . import nav, quad
 
-FS = 5.0                                            # Hz, rate of the sensor log
-N_CH = 11                                           # channels of the sensor log
-N_BANDS = 9
-CENTRES = np.arange(1.0, 10.0)                      # band j covers [c_j - 1, c_j + 1] m/s
-N_LAST = 16                                         # trunk steps (about 26 s) pooled as "recent" features
-N_OUT = 6                                           # theta = [w_N, w_E, k_x, k_y, accel bias x, accel bias y]
-MEAN0 = np.array([0, 0, K_NOM[0], K_NOM[1], 0, 0])                                  # output of an untrained net
-SCALE = np.array([5.0, 5.0, 0.15 * K_NOM[0], 0.15 * K_NOM[1], 0.1, 0.1])            # units of the outputs
-LS_LO, LS_HI = -4.0, 1.5                            # limits of log sigma (in SCALE units)
-CUTS = (0.0, 10.0, 20.0, 40.0, 60.0, 90.0, 120.0, 180.0, 240.0, 300.0, 420.0, 600.0)   # blind times [s] at which training labels are taken
-N_GNSS_MAX = 1200                                   # rows (240 s) of the log before the boundary that the module reads at most
-N_BUCKET = 50                                       # the part before the boundary is cut to a multiple of 10 s
-T_BLIND_REF, T_PAT_REF = 150.0, 150.0             # scaling of the two scalar inputs
-N_FEAT = 32 * 3 + 2
-
-
-def row(a_xy, R, vg, v_ins):
-    """One 5 Hz line of the sensor log. a_xy: mean body x/y specific force; R: estimated attitude;
-    vg: GNSS velocity NE or None (no GNSS); v_ins: time-integral of the rotated accelerometer signal (NE)."""
-    n = np.hypot(R[0, 0], R[1, 0])
-    g = (0.0, 0.0, 0.0) if vg is None else (vg[0] / 10.0, vg[1] / 10.0, 1.0)
-    return (a_xy[0] / 5.0, a_xy[1] / 5.0, R[1, 0] / n, R[0, 0] / n, R[2, 0], R[2, 1], *g, v_ins[0] / 10.0, v_ins[1] / 10.0)
+TICK = 10                       # IMU samples (50 Hz) per 0.2 s tick
+BLOCK = 10                      # ticks per decision of the network (2 s)
+DT2 = 0.02                      # s, IMU sample period
+N_F, N_H = 14, 32               # inputs and hidden units of the network
+M_MAX = float(np.log(10.0))     # the factors stay within 1/10 .. 10
+SNAP = 50                       # ticks (10 s) between stored filter states (fine-tuning windows start there)
+FT_GNSS, FT_HIDE = 50, 150      # fine-tuning window: 10 s with GNSS, then 30 s with GNSS hidden
+FT_T = (50, 100, 150)           # hidden ticks at which the position is compared with GNSS
+FT_MAX_WIN, FT_STEPS, FT_LR = 16, 3, 3e-3
+TRAIN_BLIND = 150.0             # s of blind flight in a training flight
+LOSS_T = (30.0, 60.0, 90.0, 120.0, 150.0)   # blind times at which the position error is penalised
+GRAD_TICKS = 500                # gradient is taken through the last 100 s before the boundary and the blind part
+Q0 = np.array([nav.Q_ATT, nav.Q_VEL, nav.Q_WIND])   # EK3 defaults, per sqrt(second)
+N = nav.N
 
 
-def gate(W):
-    """Blend weights of the wind bands for a wind speed W (two neighbouring bands are active)."""
-    a = np.maximum(0.0, 1.0 - np.abs(np.clip(W, 1.0, 9.0) - CENTRES))
-    return a / a.sum()
+def _features(sa, saa, sw, sww, n, sd, sdd, smm, nd, ng, sgv, sgp, un, nb, xp):
+    """Network input from the sums of one block. Works on numpy arrays (last axis) and on torch tensors (batch first)."""
+    sq = xp.sqrt
+    ma = sa / n
+    sda = sq(xp.clip(saa / n - ma * ma, 0.0, None)) if xp is np else sq(xp.clamp(saa / n - ma * ma, min=0.0))
+    gy = sww / n - ((sw / n) ** 2).sum(-1, keepdims=True) if xp is np else sww / n - ((sw / n) ** 2).sum(-1, keepdim=True)
+    gy = sq(xp.clip(gy, 0.0, None)) if xp is np else sq(xp.clamp(gy, min=0.0))
+    g1 = xp.maximum(ng, xp.ones_like(ng))
+    parts = [ma / 5.0, sda, gy / 0.1, sd / nd / 0.5, sq(sdd / nd) / 0.5, sq(smm / nd) / 0.05, ng / BLOCK,
+             sq(sgv / g1) / 0.3, sq(sgp / g1), un / 10.0, xp.minimum(nb * 0.002, 3.0 * xp.ones_like(nb))]
+    f = np.concatenate(parts, -1) if xp is np else xp.cat(parts, -1)
+    return np.clip(f, -10.0, 10.0) if xp is np else xp.clamp(f, -10.0, 10.0)
 
 
-def make_net(n_heads=N_BANDS, use_ins=True):
+def make_net():
     import torch
     from torch import nn
 
     class Net(nn.Module):
         def __init__(self):
             super().__init__()
-            self.n_heads, self.use_ins = n_heads, use_ins
-            self.c1, self.c2, self.c3 = nn.Conv1d(N_CH, 16, 7, 2), nn.Conv1d(16, 24, 5, 2), nn.Conv1d(24, 32, 5, 2)
-            self.coarse = nn.Linear(N_FEAT, 2)
-            self.f1 = nn.ModuleList([nn.Linear(N_FEAT, 32) for _ in range(n_heads)])
-            self.f2 = nn.ModuleList([nn.Linear(32, 2 * N_OUT) for _ in range(n_heads)])
-            for l in self.f2:                                   # start as "knows nothing": prior mean, wide sigma
-                nn.init.zeros_(l.weight); nn.init.zeros_(l.bias)
+            self.gru, self.head = nn.GRUCell(N_F, N_H), nn.Linear(N_H, 3)
+            nn.init.zeros_(self.head.weight); nn.init.zeros_(self.head.bias)   # start as the default filter
 
-        def forward(self, seq, side):
-            """seq (B, n, N_CH), side (B, 2) -> blended output (B, 12) and coarse wind (B, 2), both in SCALE units."""
-            if not self.use_ins:
-                seq = torch.cat([seq[:, :, :9], seq[:, :, 9:] * 0.0], 2)
-            z = torch.relu(self.c3(torch.relu(self.c2(torch.relu(self.c1(seq.transpose(1, 2)))))))
-            x = torch.cat([z.mean(2), z.amax(2), z[:, :, -N_LAST:].mean(2), side], 1)
-            coarse = self.coarse(x)
-            raw = torch.stack([f2(torch.relu(f1(x))) for f1, f2 in zip(self.f1, self.f2)], 1)
-            if self.n_heads == 1:
-                return raw[:, 0], coarse
-            W = torch.clamp(SCALE[0] * torch.linalg.norm(coarse.detach(), dim=1), 1.0, 9.0)   # band chosen by its own estimate
-            a = torch.clamp(1.0 - (W[:, None] - torch.as_tensor(CENTRES, dtype=torch.float32)[None, :]).abs(), min=0.0)
-            return ((a / a.sum(1, keepdim=True))[:, :, None] * raw).sum(1), coarse
+        def forward(self, f, h):
+            h = self.gru(f, h)
+            return M_MAX * torch.tanh(self.head(h)), h
 
-    return Net()
+    return Net().double()
 
 
-def split(out):
-    """Network output (..., 12) -> mean and log sigma, both in SCALE units."""
+def load_net(path):
     import torch
-    return out[..., :N_OUT], torch.clamp(out[..., N_OUT:], LS_LO, LS_HI)
+    torch.set_num_threads(1)
+    net = make_net()
+    net.load_state_dict(torch.load(path, map_location="cpu", weights_only=True)["state"])
+    return net.eval()
 
 
-class Module:
-    """Inference wrapper used in the flight pipeline."""
+# ---------------------------------------------------------------------------------------------------------------
+# the navigation filter of sim/nav.py in PyTorch, batched (B flights at once), float64
+_C = {}
 
-    def __init__(self, path):
+
+def _const():
+    import torch
+    if not _C:
+        e = nav.EKF(np.zeros(3), np.zeros(3), np.eye(3))
+        qb = e.Q.copy(); qb[nav.IW] = nav.Q_WIND ** 2
+        Hg = np.zeros((6, N)); Hg[np.arange(3), np.arange(6, 9)] = 1.0; Hg[np.arange(3, 6), np.arange(3, 6)] = 1.0
+        Hb = np.zeros((1, N)); Hb[0, 8] = 1.0
+        _C.update(I3=torch.eye(3, dtype=torch.float64), IN=torch.eye(N, dtype=torch.float64), QB=torch.tensor(qb),
+                  G3=torch.tensor(nav.G3), HG=torch.tensor(Hg), HB=torch.tensor(Hb), RG=torch.tensor(nav.R_GNSS),
+                  E23=torch.eye(2, 3, dtype=torch.float64))
+    return _C
+
+
+def _hat(w):
+    import torch
+    z = torch.zeros_like(w[:, 0])
+    return torch.stack([torch.stack([z, -w[:, 2], w[:, 1]], 1), torch.stack([w[:, 2], z, -w[:, 0]], 1),
+                        torch.stack([-w[:, 1], w[:, 0], z], 1)], 1)
+
+
+def _expm(w):
+    import torch
+    I3 = _const()["I3"]
+    th2 = (w * w).sum(1)
+    small = th2 < 1e-18
+    th = torch.sqrt(torch.where(small, torch.ones_like(th2), th2))
+    K = _hat(w / th[:, None])
+    E = I3 + torch.sin(th)[:, None, None] * K + (1 - torch.cos(th))[:, None, None] * (K @ K)
+    return torch.where(small[:, None, None], I3 + _hat(w), E)
+
+
+def _qd(m):
+    """Process noise per second (diagonal, B x N) for the log-factors m (B x 3)."""
+    import torch
+    qb, e = _const()["QB"], torch.exp(2.0 * m)
+    B = m.shape[0]
+    return torch.cat([qb[0:3] * e[:, 0:1], qb[3:6] * e[:, 1:2], qb[6:15].expand(B, 9), qb[15:17] * e[:, 2:3],
+                      qb[17:20].expand(B, 3)], 1)
+
+
+def _predict(x, P, R, Qd, a_m, w_m):
+    import torch
+    c = _const()
+    B = x.shape[0]
+    a, om = a_m - x[:, 12:15], w_m - x[:, 9:12]
+    v = x[:, 3:6]
+    x = torch.cat([x[:, 0:3], v + ((R @ a[:, :, None])[:, :, 0] + c["G3"]) * DT2, x[:, 6:9] + v * DT2, x[:, 9:]], 1)
+    F = c["IN"].repeat(B, 1, 1)
+    F[:, 0:3, 0:3] = c["I3"] - _hat(om) * DT2
+    F[:, 0:3, 9:12] = -c["I3"] * DT2
+    F[:, 3:6, 0:3] = -(R @ _hat(a)) * DT2
+    F[:, 3:6, 12:15] = -R * DT2
+    F[:, 6:9, 3:6] = c["I3"] * DT2
+    P = F @ P @ F.transpose(1, 2) + torch.diag_embed(Qd * DT2)
+    return x, P, R @ _expm(om * DT2)
+
+
+def _upd(x, P, R, H, r, Rd):
+    import torch
+    HP = H @ P
+    S = HP @ H.transpose(1, 2) + torch.diag_embed(Rd)
+    K = torch.linalg.solve(S, HP).transpose(1, 2)
+    x = x + (K @ r[:, :, None])[:, :, 0]
+    A = _const()["IN"] - K @ H
+    P = A @ P @ A.transpose(1, 2) + (K * Rd[:, None, :]) @ K.transpose(1, 2)
+    R = R @ _expm(x[:, 0:3])
+    return torch.cat([torch.zeros_like(x[:, 0:3]), x[:, 3:]], 1), P, R
+
+
+def _gnss(x, P, R, z):
+    import torch
+    c = _const()
+    B = x.shape[0]
+    r = torch.cat([z[:, 0:3] - x[:, 6:9], z[:, 3:6] - x[:, 3:6]], 1)
+    return (*_upd(x, P, R, c["HG"].expand(B, 6, N), r, c["RG"].expand(B, 6)), r)
+
+
+def _baro(x, P, R, z):
+    c = _const()
+    B = x.shape[0]
+    return _upd(x, P, R, c["HB"].expand(B, 1, N), (z - x[:, 8])[:, None], x.new_full((B, 1), nav.R_BARO))
+
+
+def _mag(x, P, R, z):
+    import torch
+    B = x.shape[0]
+    R00, R10, R20 = R[:, 0, 0], R[:, 1, 0], R[:, 2, 0]
+    n2 = R00 ** 2 + R10 ** 2
+    row = torch.stack([-R20 * R00 / n2, -R20 * R10 / n2, torch.ones_like(n2)], 1)
+    H = x.new_zeros((B, 1, N))
+    H[:, 0, 0:3] = (row[:, None, :] @ R)[:, 0, :]
+    H[:, 0, 17] = 1.0
+    r = torch.remainder(z - torch.atan2(R10, R00) - x[:, 17] + np.pi, 2 * np.pi) - np.pi
+    return (*_upd(x, P, R, H, r[:, None], x.new_full((B, 1), nav.R_MAG)), r)
+
+
+def _drag(x, P, R, a_xy):
+    import torch
+    c = _const()
+    B = x.shape[0]
+    Rt = R.transpose(1, 2)
+    vw = x[:, 3:6] - torch.cat([x[:, 15:17], torch.zeros_like(x[:, 0:1])], 1)
+    u = (Rt @ vw[:, :, None])[:, :, 0]
+    un = torch.sqrt((u * u).sum(1)) + 1e-9
+    k, g = x[:, 18:20], quad.KB * un + quad.KM
+    h = -k * g[:, None] * u[:, 0:2] + x[:, 12:14]
+    dh = -k[:, :, None] * (g[:, None, None] * c["E23"] + (quad.KB / un)[:, None, None] * (u[:, 0:2, None] * u[:, None, :]))
+    H = x.new_zeros((B, 2, N))
+    dR = dh @ Rt
+    H[:, :, 0:3] = dh @ _hat(u)
+    H[:, :, 3:6] = dR
+    H[:, :, 15:17] = -dR[:, :, 0:2]
+    H[:, 0, 12] = 1.0
+    H[:, 1, 13] = 1.0
+    H[:, 0, 18] = -g * u[:, 0]
+    H[:, 1, 19] = -g * u[:, 1]
+    r = a_xy - h
+    return (*_upd(x, P, R, H, r, x.new_full((B, 2), nav.R_DRAG)), r)
+
+
+def replay(net, d, grad_from=0, grad=True):
+    """Run the filter (with the network, or the default filter if net is None) over recorded ticks.
+    d: x0 (B,N), P0, R0, imu (B,T,10,6), mag (B,T,2), mode (B,T), gnss (B,T,6), baro (B,T), optionally h0, m0, nb0.
+    mode per tick: 0 GNSS update, 1 height update after the drag update (GNSS hidden / boundary tick),
+    2 height update before the drag update (blind leg), 3 nothing (padding: the state is held).
+    Returns the horizontal position estimate at the end of every tick (B,T,2) and the log-factors used (B,T,3)."""
+    import torch
+    x, P, R = d["x0"], d["P0"], d["R0"]
+    B, T = d["mode"].shape
+    z1 = lambda k: x.new_zeros((B, k))                                     # noqa: E731
+    h = d["h0"] if "h0" in d else z1(N_H)
+    m = d["m0"] if "m0" in d else z1(3)
+    nb = d["nb0"] if "nb0" in d else z1(1)
+    has = np.stack([(d["mode"].numpy() == j).any(0) for j in range(4)], 1)
+    Qd = _qd(m)
+    acc = None
+    pos, ms = [], []
+    for t in range(T):
+        with torch.set_grad_enabled(grad and t >= grad_from):
+            md = d["mode"][:, t]
+            xs, Ps, Rs = x, P, R
+            if acc is None:
+                acc = dict(sa=z1(2), saa=z1(2), sw=z1(3), sww=z1(1), sd=z1(2), sdd=z1(1), smm=z1(1), ng=z1(1), sgv=z1(1), sgp=z1(1))
+            for i in range(TICK):
+                s = d["imu"][:, t, i]
+                x, P, R = _predict(x, P, R, Qd, s[:, 0:3], s[:, 3:6])
+                acc["sa"] = acc["sa"] + s[:, 0:2]; acc["saa"] = acc["saa"] + s[:, 0:2] ** 2
+                acc["sw"] = acc["sw"] + s[:, 3:6]; acc["sww"] = acc["sww"] + (s[:, 3:6] ** 2).sum(1, keepdim=True)
+                if i == TICK - 1 and has[t, 2]:
+                    k2 = md == 2
+                    x2, P2, R2 = _baro(x, P, R, d["baro"][:, t])
+                    x, P, R = torch.where(k2[:, None], x2, x), torch.where(k2[:, None, None], P2, P), torch.where(k2[:, None, None], R2, R)
+                if i % 5 == 4:
+                    x, P, R, rd = _drag(x, P, R, s[:, 0:2])
+                    x, P, R, rm = _mag(x, P, R, d["mag"][:, t, i // 5])
+                    rd, rm = rd.detach(), rm.detach()
+                    acc["sd"] = acc["sd"] + rd; acc["sdd"] = acc["sdd"] + (rd ** 2).sum(1, keepdim=True)
+                    acc["smm"] = acc["smm"] + (rm ** 2)[:, None]
+            if has[t, 0]:
+                k0 = md == 0
+                x2, P2, R2, rg = _gnss(x, P, R, d["gnss"][:, t])
+                x, P, R = torch.where(k0[:, None], x2, x), torch.where(k0[:, None, None], P2, P), torch.where(k0[:, None, None], R2, R)
+                rg, f0 = rg.detach(), k0[:, None].double()
+                acc["ng"] = acc["ng"] + f0
+                acc["sgv"] = acc["sgv"] + f0 * (rg[:, 3:5] ** 2).sum(1, keepdim=True)
+                acc["sgp"] = acc["sgp"] + f0 * (rg[:, 0:2] ** 2).sum(1, keepdim=True)
+            if has[t, 1]:
+                k1 = md == 1
+                x2, P2, R2 = _baro(x, P, R, d["baro"][:, t])
+                x, P, R = torch.where(k1[:, None], x2, x), torch.where(k1[:, None, None], P2, P), torch.where(k1[:, None, None], R2, R)
+            if has[t, 3]:
+                k3 = md == 3
+                x, P, R = torch.where(k3[:, None], xs, x), torch.where(k3[:, None, None], Ps, P), torch.where(k3[:, None, None], Rs, R)
+            nb = nb + ((md == 1) | (md == 2))[:, None].double()
+            pos.append(x[:, 6:8]); ms.append(m)
+            if (t + 1) % BLOCK == 0:
+                if net is not None:
+                    with torch.no_grad():
+                        vw = x[:, 3:6] - torch.cat([x[:, 15:17], torch.zeros_like(x[:, 0:1])], 1)
+                        u = (R.transpose(1, 2) @ vw[:, :, None])[:, :, 0]
+                        un = torch.sqrt((u * u).sum(1, keepdim=True))
+                        n_i, n_d = float(BLOCK * TICK), float(BLOCK * 2)
+                        f = _features(acc["sa"], acc["saa"], acc["sw"], acc["sww"], n_i, acc["sd"], acc["sdd"], acc["smm"], n_d,
+                                      acc["ng"], acc["sgv"], acc["sgp"], un, nb, torch)
+                    m, h = net(f, h)
+                    Qd = _qd(m)
+                acc = None
+    return torch.stack(pos, 1), torch.stack(ms, 1)
+
+
+def drift_loss(pos, ref, i0, ticks):
+    """Mean over the given tick offsets of |position error grown since tick i0| / time [m/s], per flight.
+    pos, ref (B,T,2); i0 (B) long: last tick before GNSS is gone; ticks: offsets after i0."""
+    import torch
+    b = torch.arange(pos.shape[0])
+    e = pos - ref
+    e0 = e[b, i0]
+    out = 0.0
+    for k in ticks:
+        de = e[b, i0 + k] - e0
+        out = out + torch.sqrt((de ** 2).sum(1) + 1e-12) / (k * 0.2)
+    return out / len(ticks)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# in flight (numpy filter in the loop)
+class Tuner:
+    """Runs next to ONE filter from the moment the AI is switched on: records the sensor data, and (if a network is
+    given) sets the filter's three process-noise values every 2 s. Without a network it only records."""
+
+    def __init__(self, net, ekf, sig_baro, seed):
+        self.net, self.sig_baro = net, sig_baro
+        self.rng = np.random.default_rng([4242, int(seed)])                # own stream: the filter sensors are untouched
+        self.h, self.m, self.nb, self.n = np.zeros(N_H), np.zeros(3), 0, 0
+        self.rec = {k: [] for k in ("imu", "mag", "mode", "gnss", "baro", "truth", "est", "m")}
+        self.cur_imu, self.cur_mag, self.snaps = [], [], []
+        self._reset()
+        self._snap(ekf)
+
+    def _reset(self):
+        self.a = dict(sa=np.zeros(2), saa=np.zeros(2), sw=np.zeros(3), sww=0.0, n=0, sd=np.zeros(2), sdd=0.0, smm=0.0,
+                      nd=0, ng=0, sgv=0.0, sgp=0.0)
+
+    def _snap(self, ekf):
+        self.snaps.append(dict(t=self.n, x=ekf.x.copy(), P=ekf.P.copy(), R=ekf.R.copy(), h=self.h.copy(), m=self.m.copy()))
+
+    def fork(self):
+        """Copy for one blind leg: the past is shared (read only), everything that changes is separate."""
+        t = copy.copy(self)
+        t.rng = copy.deepcopy(self.rng)
+        t.h, t.m = self.h.copy(), self.m.copy()
+        t.rec = {k: list(v) for k, v in self.rec.items()}
+        t.cur_imu, t.cur_mag, t.snaps = list(self.cur_imu), list(self.cur_mag), list(self.snaps)
+        t.a = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in self.a.items()}
+        return t
+
+    def apply(self, ekf):
+        f = np.exp(self.m)
+        ekf.Q[0:3], ekf.Q[3:6], ekf.q_wind = (Q0[0] * f[0]) ** 2, (Q0[1] * f[1]) ** 2, Q0[2] * f[2]
+
+    def imu(self, a_m, w_m):
+        a = self.a
+        self.cur_imu.append(np.concatenate([a_m, w_m]))
+        a["sa"] += a_m[:2]; a["saa"] += a_m[:2] ** 2; a["sw"] += w_m; a["sww"] += float(w_m @ w_m); a["n"] += 1
+
+    def drag_mag(self, ekf, z_mag):
+        a = self.a
+        self.cur_mag.append(z_mag)
+        a["sd"] += ekf.inn_drag; a["sdd"] += float(ekf.inn_drag @ ekf.inn_drag); a["smm"] += ekf.inn_mag ** 2; a["nd"] += 1
+
+    def tick(self, ekf, mode, pg, vg, z_baro, p_true):
+        """End of a 0.2 s tick. mode 0: GNSS was fused (pg, vg); 1 or 2: no GNSS, the barometer height z_baro was fused."""
+        a, r = self.a, self.rec
+        if mode == 0:
+            a["ng"] += 1; a["sgv"] += float(ekf.inn_gnss[3:5] @ ekf.inn_gnss[3:5]); a["sgp"] += float(ekf.inn_gnss[0:2] @ ekf.inn_gnss[0:2])
+            z_baro = p_true[2] + self.rng.normal(0, self.sig_baro)         # not used by the filter here; kept for fine-tuning
+            r["gnss"].append(np.concatenate([pg, vg]))
+        else:
+            self.nb += 1
+            r["gnss"].append(np.zeros(6))
+        r["imu"].append(np.array(self.cur_imu)); r["mag"].append(np.array(self.cur_mag)); r["mode"].append(mode)
+        r["baro"].append(z_baro); r["truth"].append(np.array(p_true[:2])); r["est"].append(ekf.x[6:8].copy()); r["m"].append(self.m.copy())
+        self.cur_imu, self.cur_mag = [], []
+        self.n += 1
+        if self.n % BLOCK == 0:
+            if self.net is not None:
+                import torch
+                u = ekf.R.T @ (ekf.x[3:6] - np.array([ekf.x[15], ekf.x[16], 0.0]))
+                f = _features(a["sa"], a["saa"], a["sw"], np.array([a["sww"]]), float(a["n"]), a["sd"], np.array([a["sdd"]]),
+                              np.array([a["smm"]]), float(a["nd"]), np.array([float(a["ng"])]), np.array([a["sgv"]]),
+                              np.array([a["sgp"]]), np.array([np.sqrt(u @ u)]), np.array([float(self.nb)]), np)
+                with torch.no_grad():
+                    m, h = self.net(torch.from_numpy(f)[None], torch.from_numpy(self.h)[None])
+                self.m, self.h = m[0].numpy().copy(), h[0].numpy().copy()
+                self.apply(ekf)
+            self._reset()
+        if mode == 0 and self.n % SNAP == 0:
+            self._snap(ekf)
+
+    def record(self, dtype=np.float64):
+        r, s = self.rec, self.snaps[0]
+        return dict(imu=np.array(r["imu"], dtype), mag=np.array(r["mag"], dtype), mode=np.array(r["mode"], np.int8),
+                    gnss=np.array(r["gnss"], dtype), baro=np.array(r["baro"], dtype), truth=np.array(r["truth"], dtype),
+                    est=np.array(r["est"]), m=np.array(r["m"]), x0=s["x"], P0=s["P"], R0=s["R"])
+
+    def finetune(self):
+        """Gradient steps on the output layer from windows of this flight's own GNSS-zone data. Returns a report dict."""
         import torch
-        torch.set_num_threads(1)
-        ck = torch.load(path, map_location="cpu", weights_only=True)
-        self.net = make_net(int(ck["n_heads"]), bool(ck["use_ins"]))
-        self.net.load_state_dict(ck["state"])
-        self.net.eval()
+        r = self.rec
+        n_g = next((i for i, md in enumerate(r["mode"]) if md != 0), len(r["mode"]))
+        L = FT_GNSS + FT_HIDE
+        cand = [s for s in self.snaps if s["t"] + L <= n_g]
+        rep = dict(ft_n=len(cand), ft_ok=0, ft_before=float("nan"), ft_after=float("nan"))
+        if self.net is None or len(cand) < 4:
+            return rep
+        if len(cand) > FT_MAX_WIN:
+            cand = [cand[int(round(i))] for i in np.linspace(0, len(cand) - 1, FT_MAX_WIN)]
 
-    def run(self, log, t_blind, T_pat):
-        """log: (n, N_CH) sensor log. Returns theta (6) and sigma (6) in physical units, and the coarse wind speed."""
-        import torch
-        # the module stays on for the whole blind leg; beyond the longest trained blind time the time input is held
-        side = torch.tensor([[min(t_blind, max(CUTS)) / T_BLIND_REF, T_pat / T_PAT_REF]], dtype=torch.float32)
-        with torch.no_grad():
-            out, coarse = self.net(torch.from_numpy(log)[None], side)
-            m, ls = split(out[0])
-        m, ls = m.numpy().astype(float), ls.numpy().astype(float)
-        return MEAN0 + SCALE * m, SCALE * np.exp(ls), float(SCALE[0] * np.linalg.norm(coarse[0].numpy()))
+        def batch(wins):
+            sl = lambda key: torch.tensor(np.array([np.array(r[key][s["t"]: s["t"] + L]) for s in wins]))   # noqa: E731
+            st = lambda key: torch.tensor(np.array([s[key] for s in wins]))                                    # noqa: E731
+            mode = torch.tensor([[0] * FT_GNSS + [1] * FT_HIDE] * len(wins))
+            return dict(x0=st("x"), P0=st("P"), R0=st("R"), h0=st("h"), m0=st("m"), imu=sl("imu"), mag=sl("mag"),
+                        gnss=sl("gnss"), baro=sl("baro"), mode=mode)
+
+        def loss(net, b, grad):
+            pos, _ = replay(net, b, grad=grad)
+            i0 = torch.full((pos.shape[0],), FT_GNSS - 1, dtype=torch.long)
+            return drift_loss(pos, b["gnss"][:, :, 0:2], i0, FT_T).mean()
+
+        fit, chk = batch(cand[0::2]), batch(cand[1::2])
+        net = copy.deepcopy(self.net)
+        opt = torch.optim.Adam(net.head.parameters(), lr=FT_LR)
+        before = float(loss(net, chk, False))
+        for _ in range(FT_STEPS):
+            opt.zero_grad()
+            l = loss(net, fit, True)
+            l.backward()
+            torch.nn.utils.clip_grad_norm_(net.head.parameters(), 1.0)
+            opt.step()
+        after = float(loss(net, chk, False))
+        rep.update(ft_before=before, ft_after=after, ft_ok=int(after <= before))
+        if after <= before:
+            self.net = net.eval()
+        return rep

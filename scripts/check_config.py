@@ -61,20 +61,28 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 from sim import flight  # noqa: E402
 
 print("\npattern  cycles  V_blind  time [s]  D_out [m]  speed min..max [m/s]  max turn accel [m/s^2]  size along x across [m]")
+t_max = 0.0
 for pat in flight.PATTERNS:
     for n_c in (1, 2, 4):
-        for v_d in (2.0, 5.0, 8.0, 11.0):
-            p, v, a, yaw, k_pat, k_app, D, T_C = flight._mission(pat, n_c, v_d)
-            vp, pp = v[k_pat:k_app], p[k_pat:k_app]
-            sp = np.linalg.norm(vp, axis=1)
-            chi = np.unwrap(np.arctan2(vp[:, 1], vp[:, 0]))
-            lat = np.abs(np.gradient(chi, flight.DT)) * sp
-            if v_d == 8.0:
-                print(f"{pat:7s}  {n_c:6d}  {v_d:7.0f}  {T_C:8.1f}  {D:9.0f}  {sp.min():5.1f} .. {sp.max():4.1f}"
-                      f"         {lat.max():6.2f}               {np.ptp(pp[:, 0]):5.0f} x {np.ptp(pp[:, 1]):4.0f}")
-            check(f"{pat} x{n_c} at {v_d:.0f} m/s: speed within {flight.V_LO:.0f}..{flight.V_HI:.0f} m/s after the first 10 s, turn within the limit",
-                  sp[1000:].min() > flight.V_LO - 0.05 and sp.max() < max(flight.V_HI, flight.V_LEAD) + 0.05 and lat.max() <= flight.A_TURN + 0.05,
-                  f"{sp[1000:].min():.2f}..{sp.max():.2f} m/s, {lat.max():.2f} m/s^2")
+        for v_d in flight.V_BLIND:
+            for t_app in flight.T_APPS:
+                p, v, a, yaw, k_pat, k_app, D, T_C = flight._mission(pat, n_c, v_d, t_app)
+                x_cross = np.argmax((p[k_app:, 0] >= 0.0)) + k_app                 # step of the second boundary crossing
+                t_max = max(t_max, x_cross * flight.DT)
+                if t_app != 30.0:
+                    continue
+                vp, pp = v[k_pat:k_app], p[k_pat:k_app]
+                sp = np.linalg.norm(vp, axis=1)
+                chi = np.unwrap(np.arctan2(vp[:, 1], vp[:, 0]))
+                lat = np.abs(np.gradient(chi, flight.DT)) * sp
+                if v_d == 8.0:
+                    print(f"{pat:7s}  {n_c:6d}  {v_d:7.0f}  {T_C:8.1f}  {D:9.0f}  {sp.min():5.1f} .. {sp.max():4.1f}"
+                          f"         {lat.max():6.2f}               {np.ptp(pp[:, 0]):5.0f} x {np.ptp(pp[:, 1]):4.0f}")
+                check(f"{pat} x{n_c} at {v_d:.0f} m/s: speed within {flight.V_LO:.0f}..{flight.V_HI:.0f} m/s after the first 10 s, turn within the limit",
+                      sp[1000:].min() > flight.V_LO - 0.05 and sp.max() < max(flight.V_HI, flight.V_LEAD) + 0.05 and lat.max() <= flight.A_TURN + 0.05,
+                      f"{sp[1000:].min():.2f}..{sp.max():.2f} m/s, {lat.max():.2f} m/s^2")
+check("longest time between the two boundary crossings (no wind) is covered by the wind series", t_max <= flight.T_GNSS_MAX,
+      f"{t_max:.0f} s of {flight.T_GNSS_MAX:.0f} s")
 
 print("RESULT:", "all passed" if ok else "some checks failed")
 sys.exit(0 if ok else 1)

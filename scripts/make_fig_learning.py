@@ -1,42 +1,36 @@
-"""Plot the learning curves of the AI module from a train_report.json written by scripts/train_ai.py.
-Usage: python scripts/make_fig_learning.py models/train_report.json docs/figures/learning_curve.pdf [preview.png]"""
+"""Learning curve of the AI module from models/train_report.json (PDF and PNG).
+Usage: python scripts/make_fig_learning.py models/train_report.json docs/figures/learning_curve"""
 import json
 import sys
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 
-plt.rcParams.update({"font.family": "DejaVu Sans", "pdf.fonttype": 42, "font.size": 9})
-t = json.load(open(sys.argv[1]))
-NAMES = {"full": ("Full network (9 wind-band branches)", "#f28e2b"), "1h": ("Single branch", "#4c78a8"),
-         "noins": ("No integrated-accelerometer channels", "#59a14f")}
-fig, (a, b) = plt.subplots(1, 2, figsize=(9.6, 3.6))
-for k, (lab, col) in NAMES.items():
-    h = t["models"][k]["history"]
-    a.plot(range(1, len(h) + 1), h, color=col, lw=1.8, label=lab)
-    if "train_history" in t["models"][k]:
-        tr = t["models"][k]["train_history"]
-        a.plot(range(1, len(tr) + 1), tr, color=col, lw=1.0, ls="--")
-a.set_xlabel("Training epoch")
-a.set_ylabel("Loss (lower is better); solid: validation, dashed: training")
-a.set_title(f"(a) Loss per epoch, {t['n_train']:,} training flights", fontsize=9.5)
-a.legend(frameon=False, fontsize=8)
-n = [int(k) for k in t["curve"]]
-v = list(t["curve"].values())
-b.plot(n, v, "o-", color=NAMES["full"][1], lw=1.8)
-for x, y in zip(n, v):
-    b.annotate(f"{y:.2f}", (x, y), textcoords="offset points", xytext=(6, 6), fontsize=8)
-b.set_xlabel("Number of training flights")
-b.set_ylabel("Best validation loss")
-b.set_title("(b) Full network: more data still helps", fontsize=9.5)
-b.set_xlim(0, max(n) * 1.12); b.set_ylim(0, max(v) * 1.2)
-for ax in (a, b):
-    ax.grid(alpha=0.25, lw=0.5)
-    ax.spines[["top", "right"]].set_visible(False)
-fig.text(0.5, -0.02, f"An untrained network has validation loss {t['val_nll_untrained']:.2f}. "
-         f"Validation set: {t['n_val']} Dryden flights not used for training.", ha="center", fontsize=8, color="#444444")
-fig.tight_layout()
-fig.savefig(sys.argv[2], bbox_inches="tight", pad_inches=0.08)
-if len(sys.argv) > 3:
-    fig.savefig(sys.argv[3], dpi=150, bbox_inches="tight", pad_inches=0.08)
+h = json.load(open(sys.argv[1]))
+out = sys.argv[2] if len(sys.argv) > 2 else "learning_curve"
+st = np.array(h["steps"]) * h["flights_per_step"]
+T = h["loss_times_s"]
+plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
+fig, ax = plt.subplots(1, 3, figsize=(13.5, 4.0), constrained_layout=True)
+c_ai, c_def, c_tr = "#1b6ca8", "#d1495b", "#8d99ae"
+ax[0].plot(st, [v["loss"] for v in h["val"]], color=c_ai, lw=2, label="validation flights, filter tuned by the AI")
+tr = [(s, t) for s, t in zip(st, h["train"]) if t is not None]
+if tr:
+    ax[0].plot(*zip(*tr), color=c_tr, lw=1, label="training flights (running mean)")
+ax[0].axhline(h["baseline"]["loss"], color=c_def, ls="--", lw=1.5, label="validation flights, default filter")
+ax[0].set_ylabel("growth of the position error / blind time [m/s]"); ax[0].set_title("Training loss")
+for j, col in ((1, "#2a9d8f"), (4, "#e76f51")):
+    ax[1].plot(st, [v["err"][j] for v in h["val"]], color=col, lw=2, label=f"after {T[j]:.0f} s blind, AI")
+    ax[1].axhline(h["baseline"]["err"][j], color=col, ls="--", lw=1.2, label=f"after {T[j]:.0f} s blind, default filter")
+ax[1].set_ylabel("mean growth of the position error [m]"); ax[1].set_title("Validation flights (Dryden wind)")
+for k, (name, col) in enumerate((("attitude", "#6a4c93"), ("velocity", "#1982c4"), ("wind", "#8ac926"))):
+    ax[2].plot(st, [v["f0"][k] for v in h["val"]], color=col, lw=2, label=f"{name}, at the boundary")
+    ax[2].plot(st, [v["f1"][k] for v in h["val"]], color=col, lw=1.5, ls=":", label=f"{name}, after 150 s blind")
+ax[2].axhline(1.0, color="k", lw=0.8)
+ax[2].set_yscale("log"); ax[2].set_ylabel("process noise / EK3 default"); ax[2].set_title("What the AI sets (mean factor)")
+for a in ax:
+    a.set_xlabel("training flights used"); a.grid(alpha=0.25); a.legend(frameon=False, fontsize=8)
+fig.savefig(out + ".pdf"); fig.savefig(out + ".png", dpi=130)
+print("stop:", h["stop"] or "time budget", "| steps:", h["steps"][-1], "| best val:", min(v["loss"] for v in h["val"]), "| default:", h["baseline"]["loss"])

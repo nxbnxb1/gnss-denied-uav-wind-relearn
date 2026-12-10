@@ -15,6 +15,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q numpy
+      - run: pip install -q numpy && pip install -q torch --index-url https://download.pytorch.org/whl/cpu
       - run: python scripts/check_config.py
       - run: python scripts/run_grid.py --smoke
+      - run: python scripts/check_ai.py --flight

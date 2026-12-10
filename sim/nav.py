@@ -145,7 +145,8 @@ class EKF:
         H = np.zeros((6, N))
         H[np.arange(3), np.arange(6, 9)] = 1.0
         H[np.arange(3, 6), np.arange(3, 6)] = 1.0
-        self._update(H, np.concatenate([p - self.x[IP3], v - self.x[IV3]]), R_GNSS)
+        self.inn_gnss = np.concatenate([p - self.x[IP3], v - self.x[IV3]])    # innovation, kept for the AI module
+        self._update(H, self.inn_gnss, R_GNSS)
 
     def update_baro(self, z):
         H = np.zeros((1, N)); H[0, 8] = 1.0
@@ -159,6 +160,7 @@ class EKF:
         H[0, ITH] = row @ R
         H[0, 17] = 1.0
         r = (z - yaw_of(R) - self.x[17] + np.pi) % (2 * np.pi) - np.pi
+        self.inn_mag = float(r)
         self._update(H, np.array([r]), np.array([R_MAG]))
 
     def update_drag(self, a_xy):
@@ -175,7 +177,8 @@ class EKF:
         H[:, IW] = -(dh_du @ Rt)[:, :2]
         H[0, 12] = H[1, 13] = 1.0
         H[0, 18], H[1, 19] = -g * u[:2]
-        self._update(H, a_xy - h, np.array([self.r_drag, self.r_drag]))
+        self.inn_drag = a_xy - h
+        self._update(H, self.inn_drag, np.array([self.r_drag, self.r_drag]))
 
     def fix(self, idx, val, var=1e-10):
         """Set states to known values with (almost) zero variance."""
@@ -205,6 +208,6 @@ class EKF:
 
     def copy(self):
         e = EKF.__new__(EKF)
-        e.R, e.x, e.P, e.Q = self.R.copy(), self.x.copy(), self.P.copy(), self.Q
+        e.R, e.x, e.P, e.Q = self.R.copy(), self.x.copy(), self.P.copy(), self.Q.copy()
         e.q_wind, e.r_drag, e.wind_truth, e.t = self.q_wind, self.r_drag, self.wind_truth, self.t
         return e

@@ -1,18 +1,19 @@
 name: grid-final
-# Final grid (docs/GRID_PLAN.md section 7): AI training on Dryden wind, then the full pipeline on 20 parallel
-# shards, then one merged report. The measured wind is frozen in one snapshot so every shard plans the same flights.
+# Final run of the study plan of 2026-12-10: training flights in Dryden wind, training of the AI module (up to three
+# jobs in a row, until the validation error is flat), learning curve, the final grid on the chosen measured wind
+# cases on 20 parallel shards, one merged report.
 on:
   workflow_dispatch:
     inputs:
       n_train:
         description: Number of Dryden training flights
-        default: "10000"
+        default: "4000"
+      train_hours:
+        description: Time budget of each of the three training jobs [h]
+        default: "5.0"
       grid:
-        description: Grid to fly ("final", or "check" for a two-case test of the whole pipeline)
+        description: Grid to fly ("final", or "check" for a small test of the whole pipeline)
         default: "final"
-      epochs:
-        description: Training epochs
-        default: "30"
       budget_min:
         description: Time budget per flight shard [min]
         default: "320"
@@ -23,15 +24,16 @@ env:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q numpy
+      - run: pip install -q numpy && pip install -q torch --index-url https://download.pytorch.org/whl/cpu
       - run: python scripts/check_config.py
       - run: python scripts/run_grid.py --smoke
+      - run: python scripts/check_ai.py --flight
   wind:
     needs: smoke
     runs-on: ubuntu-latest
@@ -59,8 +61,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q numpy
-      - run: mkdir -p data/wind && ls -R data/wind | head -80
-      - name: Size of the grid with this wind snapshot
+      - name: Size of the grid; every chosen wind case must be in this snapshot
         run: python repo/scripts/run_grid.py --grid ${{ inputs.grid }} --wind data/wind --plan | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
@@ -80,14 +81,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q numpy
+      - run: pip install -q numpy && pip install -q torch --index-url https://download.pytorch.org/whl/cpu
       - run: python scripts/gen_train.py --n ${{ inputs.n_train }} --shard ${{ matrix.shard }} --of 20 --out train/shard_${{ matrix.shard }}.npz
       - uses: actions/upload-artifact@v4
         with:
           name: train-${{ matrix.shard }}
           path: train/
           retention-days: 7
-  train:
+  train1:
     needs: gen
     runs-on: ubuntu-latest
     timeout-minutes: 355
@@ -102,14 +103,97 @@ jobs:
           pattern: train-*
           path: train
           merge-multiple: true
-      - run: python scripts/train_ai.py --data train --out models --epochs ${{ inputs.epochs }}
+      - run: python scripts/train_ai.py --data train --out models --hours ${{ inputs.train_hours }}
       - uses: actions/upload-artifact@v4
         with:
-          name: models
+          name: models-1
           path: models/
-          retention-days: 30
+          retention-days: 90
+  train2:
+    needs: train1
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy && pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: train-*
+          path: train
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: models-1
+          path: models_in
+      - run: |
+          if python -c "import json,sys; sys.exit(0 if json.load(open('models_in/train_report.json'))['stop'] else 1)"; then
+            echo "training already stopped: nothing to do in this stage"; cp -r models_in models
+          else
+            python scripts/train_ai.py --data train --out models --resume models_in --hours ${{ inputs.train_hours }}
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: models-2
+          path: models/
+          retention-days: 90
+  train3:
+    needs: train2
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy && pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: train-*
+          path: train
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: models-2
+          path: models_in
+      - run: |
+          if python -c "import json,sys; sys.exit(0 if json.load(open('models_in/train_report.json'))['stop'] else 1)"; then
+            echo "training already stopped: nothing to do in this stage"; cp -r models_in models
+          else
+            python scripts/train_ai.py --data train --out models --resume models_in --hours ${{ inputs.train_hours }}
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: models-3
+          path: models/
+          retention-days: 90
+  curve:
+    needs: train3
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy matplotlib
+      - uses: actions/download-artifact@v4
+        with:
+          name: models-3
+          path: models
+      - run: mkdir -p fig && python scripts/make_fig_learning.py models/train_report.json fig/learning_curve | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: learning-curve
+          path: |
+            fig/
+            models/train_report.json
+            models/tuner.pt
+          retention-days: 90
   fly:
-    needs: [train, wind]
+    needs: [train3, wind]
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
@@ -128,14 +212,14 @@ jobs:
           path: data/wind
       - uses: actions/download-artifact@v4
         with:
-          name: models
+          name: models-3
           path: models
       - run: python scripts/run_grid.py --grid ${{ inputs.grid }} --shard ${{ matrix.shard }} --of 20 --models models --wind data/wind --out results/part_${{ matrix.shard }}.csv --budget-min ${{ inputs.budget_min }}
       - uses: actions/upload-artifact@v4
         with:
           name: results-${{ matrix.shard }}
           path: results/
-          retention-days: 30
+          retention-days: 90
   merge:
     needs: fly
     if: always()
@@ -154,15 +238,16 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
-          name: models
+          name: models-3
           path: models
       - run: |
-          python scripts/merge_grid.py results --train models/train_report.json | tee report.md
+          python scripts/merge_grid.py results --train models/train_report.json --cells cells.csv | tee report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: report
           path: |
             report.md
+            cells.csv
             results/
           retention-days: 90
