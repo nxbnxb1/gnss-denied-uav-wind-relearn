@@ -90,8 +90,8 @@ if __name__ == "__main__":
         a2.axhline(50, color="#b23a48", ls="--", lw=1.0)
         a2.set_ylim(0, 110)
         a2.set_xlabel("distance flown without GNSS [m]"); a2.set_ylabel("position error: true vs estimated [m]")
-        a2.set_title("Error reaches 50 m (W = 100 m) at: " + ", ".join(f"{lab.split()[0]} {r['legs'][m]['L']:.0f} m" for m, lab, *_ in METHODS),
-                     fontsize=9)
+        a2.set_title("Position error; it reaches 50 m (W = 100 m) after [m]:\n"
+                     + ",  ".join(f"{lab.split()[0].rstrip(':')} {r['legs'][m]['L']:.0f}" for m, lab, *_ in METHODS), fontsize=9)
         for a_ in (a0, a1, a2):
             a_.grid(alpha=0.25)
     h, l = ax[0, 1].get_legend_handles_labels()
