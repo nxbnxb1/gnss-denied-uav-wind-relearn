@@ -23,8 +23,8 @@ from sim import ai
 
 BS, N_WORK = 8, os.cpu_count() or 4       # flights per worker batch (memory: about 2 GB per worker); one optimiser step uses N_WORK batches
 LR, CLIP = 2e-3, 1.0
-EVAL_EVERY, N_VAL = 5, 48
-PLATEAU = dict(min_steps=60, window=5, back=12, rel=0.01)   # flat = the mean of the last 5 evaluations is not 1 % below the mean 12 evaluations earlier
+EVAL_EVERY, N_VAL = 10, 96
+PLATEAU = dict(min_steps=100, window=4, back=8, rel=0.01)   # flat = the mean of the last 4 evaluations is not 1 % below the mean 8 evaluations (80 steps) earlier
 TICKS = tuple(int(round(t * 5)) for t in ai.LOSS_T)
 D = {}
 
