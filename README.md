@@ -1,65 +1,69 @@
 # Fly out, re-learn the wind, then fly into the GNSS-denied zone
 
-A simulation study for a quadrotor. This is an **extension** placed on top of a standard filter (ArduPilot EKF3 style, the filter of the airframe used: 3DR Solo, 1.5 kg), not a new filter.
+A simulation study for a quadrotor. The navigation filter is a standard one (ArduPilot EKF3 style, the filter of the airframe used: 3DR Solo, 1.5 kg); the study adds a flight procedure and a small AI module that tunes that filter.
 
 ## Idea
 
-1. The UAV flies its normal mission. The extension is off and collects no data.
-2. The UAV flies into the GNSS-denied zone.
-3. The UAV flies back out to the zone with GNSS.
-4. In the GNSS zone, the UAV flies a predefined pattern to estimate the wind, the drag coefficient and the accelerometer offset. The small AI module is switched on at this step; it reads raw sensor data only.
-5. The UAV flies straight into the GNSS-denied zone; the AI module keeps reporting the wind to the filter. The metric is the distance flown before the position error exceeds half the corridor width.
+1. The UAV flies its normal mission and enters a zone without GNSS.
+2. After 5 s it acts on the loss: it flies back out to the zone with GNSS.
+3. There it flies a pattern (speed changing all the time) so that the filter re-learns the wind and the sensor errors.
+4. It returns to the original track, takes a run-up and flies straight into the denied zone.
 
-## Research questions
+The measure is the distance flown without GNSS before the position error exceeds half the corridor width.
 
-- Does flying out to estimate and then flying in go farther than flying straight in?
-- Which pattern, which speed, and for how long? Answered with an experiment grid.
-- What does the small AI module add over the baseline filter and over a least-squares estimate?
-- If the sensors are nearly ideal (errors below 1 %), how much error remains?
-- How does it compare with published methods?
+A small AI module can be added. It does **not** estimate the wind or anything else: every 2 s it sets the process
+noise of the filter (attitude, velocity, wind). It is trained on Dryden wind only, switched on when the loss is
+noticed, and fine-tuned in flight while GNSS is available.
+
+## Groups compared
+
+| Group | Flight | Filter |
+|---|---|---|
+| A (baseline) | straight on, never turns back | default |
+| B | straight on | tuned by the AI |
+| C | pattern | default |
+| D | pattern | tuned by the AI |
+| E (proposal) | pattern, blind flight at the highest speed | tuned by the AI |
+
+The full plan (scenario, patterns, grid, analysis, known limits) is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Repository contents
 
 | Path | Contents |
 |---|---|
-| [docs/DESIGN.md](docs/DESIGN.md) | Study design: procedure, grid, baselines, AI module, metrics |
-| [docs/LITERATURE.md](docs/LITERATURE.md) | Papers read in full and what was taken from them |
-| [config/uav_solo.toml](config/uav_solo.toml) | The airframe (3DR Solo), its sensors and filter settings, every value with its source; check: `python scripts/check_config.py` |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture: baseline filter + AI module that reads raw sensor data (v2); [v1](_rac/ARCHITECTURE_v1.md) is superseded |
-| [docs/GRID_PLAN.md](docs/GRID_PLAN.md) | Plan for the small (trial) grid and the final grid, causal principles |
-| [_rac/](_rac/) | Old results from earlier airframes; kept for the record only, not to be used |
-| [sim/](sim/) | Simulator: vehicle and controller (`quad.py`), wind (`wind.py`), sensors and navigation filter (`nav.py`), observer (`observer.py`), AI module (`ai.py`), one full flight (`flight.py`) |
-| [scripts/run_grid.py](scripts/run_grid.py), [scripts/merge_grid.py](scripts/merge_grid.py) | Run one shard of an experiment grid; merge shards into a report with paired statistics |
-| [scripts/gen_train.py](scripts/gen_train.py), [scripts/train_ai.py](scripts/train_ai.py) | Generate Dryden training flights; train the AI module |
-| [.github/workflows/](.github/workflows/) | `wind-data` (download measured wind into the Actions cache), `grid-small` (trial grid on 20 parallel shards) |
-| [scripts/check_config.py](scripts/check_config.py) | Consistency check of the configuration |
-| [refs/README.md](refs/README.md) | Reference list and reading status |
+| [docs/PLAN.md](docs/PLAN.md) | The study plan: the single description of what is simulated and compared |
+| [config/uav_solo.toml](config/uav_solo.toml) | The airframe (3DR Solo), its sensors and filter settings, every value with its source |
+| [config/wind_cases.json](config/wind_cases.json) | The 15 measured wind cases of the final grid; how they were chosen: [docs/results/wind_cases_2026-12-10.md](docs/results/wind_cases_2026-12-10.md) |
+| [docs/WIND_DATA.md](docs/WIND_DATA.md) | Measured wind data: sources, licences, format |
+| [docs/LITERATURE.md](docs/LITERATURE.md), [refs/README.md](refs/README.md) | Papers read and what was taken from them |
+| [sim/](sim/) | Simulator: vehicle and controller (`quad.py`), wind (`wind.py`), sensors and navigation filter (`nav.py`), AI module with the PyTorch copy of the filter (`ai.py`), one full flight (`flight.py`) |
+| [scripts/run_grid.py](scripts/run_grid.py), [scripts/merge_grid.py](scripts/merge_grid.py) | Run one shard of the grid; merge the shards into the report |
+| [scripts/gen_train.py](scripts/gen_train.py), [scripts/train_ai.py](scripts/train_ai.py), [scripts/make_fig_learning.py](scripts/make_fig_learning.py) | Training flights in Dryden wind; training; learning curve |
+| [scripts/check_config.py](scripts/check_config.py), [scripts/check_ai.py](scripts/check_ai.py) | Checks: configuration and pattern geometry; PyTorch filter against the numpy filter |
+| [scripts/get_wind.py](scripts/get_wind.py), [scripts/select_wind.py](scripts/select_wind.py), [scripts/wind_stats.py](scripts/wind_stats.py) | Download, choose and describe the measured wind |
+| [.github/workflows/](.github/workflows/) | `grid-final` (everything: training, learning curve, grid, report), `smoke` (quick checks), `wind-data`, `select-wind` |
+| [_rac/](_rac/) | Old designs, old results and unused code; kept for the record only, not to be used |
 
 ## Principles
 
 - Cite only papers that were read in full and are actually relevant.
 - Every configuration value must have a source, or be clearly marked as a design choice.
-- AI training must never see real wind; it uses Dryden wind only.
-- Select the configuration on a development seed set, report on a separate test set.
+- AI training must never see measured wind; it uses Dryden wind only. Evaluation uses measured wind only.
+- The baseline of every comparison is the default filter flying straight on.
 - Every result number in this repository must be produced by code in this repository.
 
 ## Status
 
-The full pipeline exists in simulation. On 2026-12-07 the airframe was changed to the 3DR Solo and the sensors and filter settings were re-derived for it (`config/uav_solo.toml`). No result exists yet for this airframe; all earlier results are in `_rac/` and must not be used.
+2026-12-10: the plan is final and the code implements it. Results of the final grid will be placed in
+`docs/results/`. Everything older is in `_rac/` and must not be used.
 
 ## Run
 
 ```bash
 pip install numpy torch
-python scripts/run_grid.py --smoke          # quick self-test of the pipeline
+python scripts/check_config.py              # configuration and pattern geometry
+python scripts/run_grid.py --smoke          # one simulated flight, determinism
+python scripts/check_ai.py --flight         # PyTorch filter against the numpy filter
 ```
 
-The grids themselves run on GitHub Actions (`grid-small` workflow); see [docs/GRID_PLAN.md](docs/GRID_PLAN.md).
-
-## Run the configuration check
-
-```bash
-python3 scripts/check_config.py
-```
-
-Requires Python 3.11 or later, no external libraries.
+Training and the grid run on GitHub Actions (workflow `grid-final`).

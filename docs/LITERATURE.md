@@ -1,6 +1,6 @@
 # Literature read
 
-> **2026-12-07: the airframe is now the 3DR Solo (`config/uav_solo.toml`).** Numbers and results in this file that come from the earlier airframes are out of date; old results are in `_rac/`.
+> **2026-12-07: the airframe is now the 3DR Solo (`config/uav_solo.toml`).** Numbers and results in this file that come from the earlier airframes are out of date; old results are in `_rac/`. The current plan is `docs/PLAN.md`; design ideas mentioned below that are not in that plan (hover pattern, an AI that reports the wind, a batch observer) were dropped.
 
 Updated 2026-12-06. All papers below were read in full. **Before quoting a number in a paper, open the PDF and check it again**, because most were read through text extracted from the PDF. Bibliographic details (title, page numbers, DOI) also need checking at writing time.
 
@@ -52,6 +52,8 @@ Updated 2026-12-06. All papers below were read in full. **Before quoting a numbe
 
 ## Takeaways for the grid
 
+These were the takeaways when the papers were read. What was finally adopted is in `docs/PLAN.md`: four patterns (sweep, circle, eight, cross) whose speed changes all the time between 2 and 11 m/s; the hover pattern, the star and the stopping rule were not adopted.
+
 - **Candidate patterns:** circle; figure-eight with wide heading sweep; out-and-back at several speeds on two perpendicular lines; hover in place and rotate the heading; star.
 - **Poor controls:** square; straight line with heading held.
 - **Duration:** 30–300 s, with a stopping rule based on heading coverage.
@@ -63,4 +65,4 @@ Updated 2026-12-06. All papers below were read in full. **Before quoting a numbe
 
 - Vanegas & Gonzalez, Sensors 2016 (UBNAV): could not be downloaded; of little relevance.
 - Merckelbach, Briggs, Smeed, Griffiths 2008, "Current measurements from autonomous underwater gliders": original paper of the glider method.
-- Chen & Bai, IEEE TAES 2026: source of the SK8 airframe, must be read to check the configuration.
+- Chen & Bai, IEEE TAES 2026: source of an earlier airframe (SK8) that is no longer used.

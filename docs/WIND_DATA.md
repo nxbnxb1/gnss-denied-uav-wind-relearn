@@ -21,7 +21,6 @@ Raw data are not included in the repository. A script downloads from the origina
 
 - The height of anemometer 7, and whether the anemometer's north axis coincides with true north: Mauree et al. (BSA 2017) must be read before use in a paper. The absolute direction does not affect the experiments, because the inbound heading is set randomly relative to the wind.
 - ASIT: according to the data description, the horizontal wind components have been detrended and each 20-minute file has only one mean direction; to be checked when downloading.
-- Split the days into a development set and a test set before running any experiment.
 
 ## Proposed list (2026-12-06, awaiting approval)
 
@@ -48,4 +47,12 @@ Unknown: the wind-speed distribution of sets 2, 3, 4. Statistics must be compute
 
 ## Decision (2026-12-06)
 
-Three sets are used: **MoTUS** (urban), **PIANO EC_Centre** (city roof, foehn) and **Hartheim DE-Har** (above forest). ASIT is dropped. `scripts/get_wind.py` draws 10 random days per set with a fixed seed; per set, 3 days are development days and the rest are test days (`sim/wind.py`). Download status and wind statistics are in the summary of the latest `wind-data` workflow run. Samples with any component above 40 m/s are treated as spikes and removed when the data are read.
+Three sets are used: **MoTUS** (urban), **PIANO EC_Centre** (city roof, foehn) and **Hartheim DE-Har** (above forest). ASIT is dropped. `scripts/get_wind.py` draws 10 random days per set with a fixed seed. Download status and wind statistics are in the summary of the latest `wind-data` workflow run. Samples with any component above 40 m/s are treated as spikes and removed when the data are read.
+
+## Wind cases of the final grid (2026-12-10)
+
+The final grid flies 15 fixed segments, 5 per set, listed in `config/wind_cases.json`. They were chosen by
+`scripts/select_wind.py` from the wind alone (mean speed, gustiness, slow drift), so that the five of a set differ
+as much as possible; the table is in `docs/results/wind_cases_2026-12-10.md`. The earlier split into development and
+test days is no longer used: every day had already been flown in diagnostic runs, so no measured wind is unseen.
+The AI module is trained on Dryden wind only and never sees measured wind.
