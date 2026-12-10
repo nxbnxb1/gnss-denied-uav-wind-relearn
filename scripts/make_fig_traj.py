@@ -81,7 +81,7 @@ def main():
     import matplotlib.pyplot as plt
     plt.rcParams.update({"font.size": 9, "axes.spines.top": False, "axes.spines.right": False, "pdf.fonttype": 42})
     fig = plt.figure(figsize=(11, 13.5))
-    gs = fig.add_gridspec(4, 2, height_ratios=[1.25, 1, 1, 1], hspace=0.55, wspace=0.2, left=0.07, right=0.98, top=0.95, bottom=0.05)
+    gs = fig.add_gridspec(4, 2, height_ratios=[1.25, 1, 1, 1], hspace=0.8, wspace=0.2, left=0.07, right=0.98, top=0.96, bottom=0.09)
 
     ax = fig.add_subplot(gs[0, :])
     f = pick[1]; g = f["gnss"]; k1, k2 = f["k"]
@@ -102,32 +102,35 @@ def main():
     ax.text(x_hi - 8, ax.get_ylim()[1] + 12, "vùng mất GNSS", ha="right", va="top", color="#555555")
     ax.set_xlabel("dọc đường bay [m] (0 = ranh giới)"); ax.set_ylabel("ngang đường bay [m]")
     ax.set_title(f"Toàn bộ quy trình của nhánh bay hình, nhìn từ trên xuống (đường bay thật; gió {f['case']['set']} {f['case']['day']})", loc="left", fontweight="bold")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=3, frameon=False)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=3, frameon=False)
 
     names = ("Ca bay mù ngắn", "Ca điển hình", "Ca bay mù dài")
     for r, (f, name) in enumerate(zip(pick, names), start=1):
         a1, a2 = fig.add_subplot(gs[r, 0]), fig.add_subplot(gs[r, 1])
-        x_max = max(v["x"][-1] for v in f["legs"].values()) * 1.03
+        x_max = max(v["x"][-1] for m, v in f["legs"].items() if "+w" not in m) * 1.25     # the oracle curve is cut here
         a1.axhspan(-50, 50, color="#DDEBF7", zorder=0); a1.axhline(0, color="#555555", lw=0.8)
         for hw in (50, 100):
             a2.axhline(hw, color="#555555", lw=0.8, ls=":")
         for m, lab, col, ls in METHODS:
             v = f["legs"][m]
             a1.plot(v["x"], v["y"], color=col, ls=ls, lw=1.5)
-            a2.plot(v["x"], v["err"], color=col, ls=ls, lw=1.5, label=f"{lab}: {v['L100']:.0f} m")
+            a2.plot(v["x"], v["err"], color=col, ls=ls, lw=1.5, label=lab)
             i = int(np.argmax(v["err"] > 50)) if (v["err"] > 50).any() else None
             if i is not None:
                 a1.plot(v["x"][i], v["y"][i], "o", color=col, ms=5); a2.plot(v["x"][i], v["err"][i], "o", color=col, ms=5)
         a1.set_xlim(0, x_max); a2.set_xlim(0, x_max); a1.set_ylim(-110, 110); a2.set_ylim(0, 110)
         a1.set_ylabel("lệch ngang thật [m]"); a2.set_ylabel("sai số vị trí [m]")
         a1.set_title(f"{name}: {f['case']['set']} {f['case']['day']}, gió trung bình {f['wind']:.1f} m/s", loc="left", fontweight="bold")
-        a2.set_title("Sai số vị trí (dọc và ngang gộp lại)", loc="left")
-        a2.legend(loc="upper center", bbox_to_anchor=(0.5, -0.28), ncol=2, frameon=False, fontsize=8,
-                  title="Quãng bay mù tới khi sai số vượt 50 m (chấm tròn)", title_fontsize=8)
+        a2.set_title("Sai số vị trí. Vượt 50 m (chấm tròn) sau: " + " / ".join(f"{f['legs'][m]['L100']:.0f}" for m, *_ in METHODS) + " m",
+                     loc="left", fontsize=9)
+        if r == 3:
+            h, l = a2.get_legend_handles_labels()
+            fig.legend(h, l, loc="lower center", ncol=4, frameon=False, fontsize=9, bbox_to_anchor=(0.5, 0.012),
+                       title="Bốn cách bay (các số trên tiêu đề hình bên phải xếp theo đúng thứ tự này)", title_fontsize=9)
         a1.set_xlabel("quãng đã bay mù [m]"); a2.set_xlabel("quãng đã bay mù [m]")
         if r == 1:
-            a1.text(0.99, 0.96, "dải xanh nhạt: lệch ngang trong ±50 m\nđường 0: nơi bộ lọc tin là mình đang bay", transform=a1.transAxes,
-                    ha="right", va="top", fontsize=7.5, color="#444444")
+            a1.text(0.99, 0.04, "dải xanh nhạt: lệch ngang trong ±50 m; đường 0: nơi bộ lọc tin là mình đang bay", transform=a1.transAxes,
+                    ha="right", va="bottom", fontsize=7.5, color="#444444")
     out = pathlib.Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out.with_suffix(".pdf")); fig.savefig(out.with_suffix(".png"), dpi=110)
 
