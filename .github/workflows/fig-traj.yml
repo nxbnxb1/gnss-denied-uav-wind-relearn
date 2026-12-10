@@ -1,0 +1,39 @@
+name: fig-traj
+# Figure of example trajectories on measured wind (docs/figures/trajectories.pdf). A dozen flights, one runner.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+jobs:
+  fig:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy matplotlib
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/motus
+          key: wind-v2-motus-none
+          restore-keys: wind-v2-motus-
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/piano
+          key: wind-v2-piano-none
+          restore-keys: wind-v2-piano-
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/wind/hartheim
+          key: wind-v2-hartheim-none
+          restore-keys: wind-v2-hartheim-
+      - run: python scripts/make_fig_traj.py --wind data/wind --out out/trajectories
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figure
+          path: out/
+          retention-days: 30

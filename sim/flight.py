@@ -296,6 +296,8 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
                     f.update_mag(z_mag)
             if k % 20 == 9:
                 R_mid = main.R                                             # attitude at the centre of the 0.2 s window
+            if k % 20 == 19 and "path" in st:                              # figures only: true and estimated position
+                st["path"].append((q.p[0], q.p[1], main.x[6], main.x[7], float(gnss)))
             if k % 20 == 19:                                               # 5 Hz tick: GNSS if there is any
                 across = boundary is not None and (q.p[:2] - boundary[0]) @ boundary[1] >= 0.0
                 if across:
@@ -382,7 +384,7 @@ def ai_input(state, rec):
     return log[n - keep:], keep / ai_mod.FS
 
 
-def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND, stop=True, turn=None, trace=None, early=None):
+def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND, stop=True, turn=None, trace=None, early=None, path=None):
     """Fly straight without GNSS, steering on the filter's own position. Returns distances and times at which the
     true position error first exceeds each half corridor width (censored at T_BLIND).
     model: AI module that keeps reporting the wind from the sensor log; rec: Recorder to continue (a copy is made
@@ -426,6 +428,8 @@ def blind_leg(state, ekf, wind, V_D, psi_d, model=None, rec=None, t_max=T_BLIND,
             ekf.predict(a_m, w_m, 2 * DT)
             if k % 20 == 19:
                 ekf.update_baro(sensors.baro(q.p))                         # height without GNSS
+                if path is not None:                                       # figures only
+                    path.append((q.p[0], q.p[1], ekf.x[6], ekf.x[7]))
             if rec is not None:
                 rec.imu(a_m, ekf.R, 2 * DT)
                 if k % 20 == 9:
