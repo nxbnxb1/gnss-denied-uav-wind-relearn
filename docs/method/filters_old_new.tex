@@ -148,6 +148,30 @@ Hai mức đầu lấy theo nhiễu của chính cảm biến trên Solo, nhân 
 
 \moi{$\sigma_w$ được học trong từng chuyến bay, lúc còn GNSS, rồi dùng cho đoạn bay mù.}
 }
+{\color{cnew}
+\textbf{Thay đổi gì và tại sao.}
+
+\emph{Vấn đề của bộ lọc cũ.} Khi bay mù, nguồn tin duy nhất về gió là lực cản, mà lực cản chỉ cho biết hiệu $\vv-\ww$ (mục~\ref{sec:drag}).
+Khi lực cản đổi, bộ lọc phải quyết định: do gió $\ww$ đổi, hay do vận tốc $\vv$ của mình đổi. Nó chia theo độ không chắc: thứ nào đang kém chắc hơn thì nhận phần lớn.
+Với số mặc định, vận tốc kém chắc nhanh hơn gió ($\sigma_v=0{,}038$ so với $\sigma_w=0{,}022$, chưa kể phần do $\sigma_\theta$ thêm vào), nên bộ lọc cũ gần như luôn kết luận ``vận tốc đổi'' và giữ nguyên gió.
+Thực tế thì ngược lại: gió đổi, và máy bay bị cuốn đi mà bộ lọc không biết.
+
+\emph{Thay đổi 1 và 2: giảm $\sigma_\theta$ và $\sigma_v$.} Số mặc định của ArduPilot được đặt rộng để dùng chung cho mọi loại máy bay và mọi mức rung.
+Con quay của Solo ít nhiễu hơn mức đó nhiều lần. Đặt $\sigma_\theta$, $\sigma_v$ theo nhiễu thật của cảm biến (nhân 2 cho an toàn) nghĩa là nói với bộ lọc:
+vận tốc cộng dồn từ gia tốc kế và con quay đáng tin hơn anh tưởng. Riêng $\sigma_\theta$ quan trọng vì sai $1^\circ$ góc nghiêng làm gia tốc ngang sai $0{,}17$ m/s$^2$,
+nên độ tin vào góc nghiêng quyết định độ tin vào vận tốc.
+
+\emph{Thay đổi 3: học $\sigma_w$ trong chuyến bay.} Một hằng số cho mọi chuyến bay coi như gió nơi nào, hôm nào cũng đổi nhanh như nhau. Điều đó không đúng: có hôm gió gần như đứng yên, có hôm giật liên tục.
+Lúc còn GNSS, bộ lọc ước lượng được gió, nên đo được luôn gió hôm nay đổi nhanh cỡ nào, rồi mang con số đó vào đoạn bay mù.
+Phải học lúc còn GNSS vì khi bay mù không còn gì để đối chiếu.
+
+\emph{Kết quả mong đợi.} Vận tốc đáng tin hơn và gió được phép đổi nhanh hơn thì khi lực cản đổi, phần lớn sẽ được quy cho gió; ước lượng gió sẽ đổi theo gió thật,
+vận tốc và vị trí ước lượng đúng hơn, và bộ điều khiển nghiêng máy bay lại để giữ đường bay. Bay hình được kỳ vọng giúp thêm vì nó làm góc nghiêng và độ lệch gia tốc kế lúc vào vùng chính xác hơn.
+
+\emph{Kết quả thực tế.} Thay đổi này chưa đủ: quãng bay mù chỉ tăng $2\,\%$ và ước lượng gió vẫn không đổi theo gió thật (mục cuối).
+Các giá trị $c=2$, $\tau=20$ s và khoảng chặn là lựa chọn của nghiên cứu này, không có nguồn.
+}
+
 \begin{kyhieu}
 \item $\sigma_\theta,\ \sigma_v,\ \sigma_p,\ \sigma_{b_g},\ \sigma_{b_a},\ \sigma_w,\ \sigma_{b_m},\ \sigma_k$ --- mức nhiễu quá trình của từng nhóm trạng thái (tư thế, vận tốc, vị trí, độ lệch con quay, độ lệch gia tốc kế, gió, độ lệch la bàn, hệ số lực cản). Bằng 0 nghĩa là bộ lọc coi trạng thái đó không tự trôi.
 \item đơn vị ``$/\!\sqrt{\text{s}}$'' --- sai số kiểu bước ngẫu nhiên: sau $T$ giây không được sửa, độ lệch chuẩn tăng thêm $\sigma\sqrt{T}$.
@@ -168,9 +192,6 @@ $n_g$ là mật độ nhiễu con quay MPU-9250 (datasheet); $\sigma_a$ là nhi�
 $\sigma_w$ nói gió được phép đổi nhanh cỡ nào. Bản mới đo nó từ chính ước lượng gió $\hat w_i$, ghi 5 lần mỗi giây ($i$ = bắc, đông): gió ước lượng đổi bao nhiêu sau $\tau=20$ s.
 $\langle\cdot\rangle$ là trung bình trên mọi thời điểm $t$ và hai thành phần, tính từ lúc máy bay quay lại vùng có GNSS đến lúc qua ranh giới. Kết quả bị chặn trong khoảng 0{,}5 đến 5 lần mức cũ $\sigma_{w0}$.
 Trung vị đo được trên gió thật: 0{,}032 (bay thẳng) và 0{,}044 (bay hình).
-
-Ý định: $\sigma_w$ lớn hơn và $\sigma_\theta$, $\sigma_v$ nhỏ hơn thì khi lực cản đổi, bộ lọc sẽ nghiêng về kết luận ``gió đổi'' thay vì ``mình đổi vận tốc''.
-$c=2$, $\tau=20$ s và khoảng chặn là lựa chọn của nghiên cứu này, không có nguồn.
 
 \section{Bước sửa chung cho mọi phép đo}\label{sec:upd}
 Phép đo $\mathbf{z}$, dự đoán $h(\mathbf{x})$, phần dư $\mathbf{r}=\mathbf{z}-h(\mathbf{x})$, nhiễu đo $\mathbf{R}_z$, ma trận $\HH=\partial h/\partial\mathbf{x}$.
