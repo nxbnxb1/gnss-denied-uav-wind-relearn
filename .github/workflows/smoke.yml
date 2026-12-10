@@ -1,0 +1,20 @@
+name: smoke
+# Fast checks only: configuration, pattern geometry, one deterministic flight. A few minutes on one runner.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy
+      - run: python scripts/check_config.py
+      - run: python scripts/run_grid.py --smoke

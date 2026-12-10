@@ -40,9 +40,9 @@ T_BLIND = 1200.0             # s, technical end of the simulation only (flight e
 T_TAIL = 10.0                # s, wind kept after the last blind time (training labels are +-2 s means)
 HALF_W = (50.0, 100.0)       # m, half corridor widths (W = 100 m and 200 m)
 V_LO, V_HI, SWEEP_PERIOD = 2.0, quad.CFG["flight"]["pattern_speed_max_mps"], 40.0
-LAP_TIME = 30.0              # s, target time of one circle lap (Rautenberg et al. 2018: "a full circle takes about half a minute")
-T_LEG = 25.0                 # s, one leg (turn included) of the out-and-back pattern
-HOVER_PERIOD = 54.0          # s, one full turn of the nose while hovering (Hattenberger et al. 2021: 20 deg steps, 3 s each)
+LAP_TIME = 60.0              # s, time of one circle lap at the mean pattern speed (design: sets the radius so that the
+                             # turn stays within A_TURN at V_HI)
+T_LEG = 30.0                 # s, one leg (turn included) of the out-and-back pattern (design)
 AI_PERIOD = 2.0              # s, the AI module reports once per 2 s in blind flight
 AI_CORR = 10.0               # successive AI reports share most of their data: variance x (20 s / 2 s) when fused
 ALT_TUNING = (0.2, 0.5 ** 2)  # wind process noise and drag measurement variance of the alternative baseline tuning
@@ -99,27 +99,19 @@ class Recorder:
         return np.array(self.rows, np.float32)
 
 
-PATTERNS = ("sweep", "circle", "eight", "cross", "hover")
+# Every pattern changes its speed all the time between V_LO and V_HI (same sine, period SWEEP_PERIOD), slowly enough
+# for the vehicle to follow (0.7 m/s^2 at most, below A_RUN). The pattern therefore does not depend on the blind speed.
+PATTERNS = ("sweep", "circle", "eight", "cross")
+R_CIRCLE = (V_HI + V_LO) / 2 * LAP_TIME / (2 * np.pi)      # m, radius of the circle and of each loop of the eight
 
 
 def _wrap(a):
     return (a + np.pi) % (2 * np.pi) - np.pi
 
 
-def circle_radius(V):
-    """Radius of the circle and figure-eight patterns: one lap takes about 30 s unless the turn limit asks for more."""
-    return max(V * V / A_TURN, V * LAP_TIME / (2 * np.pi))
-
-
-def cycle_time(pattern, V_D):
-    """Duration of ONE completed pattern cycle [s]."""
-    lap = 2 * np.pi * circle_radius(V_D) / V_D
-    return {"sweep": SWEEP_PERIOD, "circle": lap, "eight": 2 * lap, "cross": 4 * T_LEG, "hover": HOVER_PERIOD}[pattern]
-
-
-def pattern_time(pattern, n_cycles, V_D):
-    """Duration of n completed pattern cycles [s], rounded to the 0.2 s GNSS period."""
-    return round(n_cycles * cycle_time(pattern, V_D) / 0.2) * 0.2
+def pattern_speed(t):
+    """Speed reference of every pattern at time t since its start [m/s]."""
+    return (V_HI + V_LO) / 2 + (V_HI - V_LO) / 2 * np.sin(2 * np.pi * t / SWEEP_PERIOD)
 
 
 class _Ref:
@@ -145,32 +137,32 @@ class _Ref:
         self.p.append(self.pos); self.v.append(vel); self.yaw.append(self.psi)
 
 
-def _fly_pattern(r, pattern, T_C, V_D):
-    n = int(round(T_C / DT))
-    chi0, psi0 = r.chi, r.psi
-    if pattern == "sweep":                                                 # speed V_LO..V_HI while turning all the time
-        for k in range(n):
-            V = (V_HI + V_LO) / 2 + (V_HI - V_LO) / 2 * np.sin(2 * np.pi * k * DT / SWEEP_PERIOD)
+def _fly_pattern(r, pattern, n_cycles):
+    """Append n_cycles completed cycles of a pattern to the reference r. One cycle: sweep = one speed period while
+    turning at the limit; circle = one full lap; eight = two laps in opposite directions; cross = out and back on
+    two perpendicular lines. The pattern ends on a 0.2 s tick (GNSS period)."""
+    assert R_CIRCLE >= V_HI * V_HI / A_TURN - 1e-9, "circle radius too small for the turn limit"
+    chi0, k, turned, sign = r.chi, 0, 0.0, 1.0
+    laps = {"circle": n_cycles, "eight": 2 * n_cycles}.get(pattern)
+    n_time = {"sweep": SWEEP_PERIOD, "cross": 4 * T_LEG}.get(pattern, 0.0) * n_cycles / DT
+    while True:
+        done = turned >= 2 * np.pi * laps - 1e-9 if laps else k >= int(round(n_time))
+        if done and k % 20 == 0:
+            return
+        V = pattern_speed(k * DT)
+        if pattern == "sweep":
             r.step(V, rate=A_TURN / max(r.V, 1.0))
-    elif pattern in ("circle", "eight"):
-        R, turned, sign = circle_radius(V_D), 0.0, 1.0
-        for k in range(n):
-            w = r.V / max(R, r.V * r.V / A_TURN)
+        elif pattern in ("circle", "eight"):
+            w = r.V / R_CIRCLE
+            if pattern == "eight" and int((turned + w * DT) / (2 * np.pi)) > int(turned / (2 * np.pi)):
+                sign = -sign                                               # next loop of the eight: other direction
             turned += w * DT
-            if pattern == "eight" and turned >= 2 * np.pi:                 # next loop of the eight: other direction
-                turned, sign = turned - 2 * np.pi, -sign
-            r.step(V_D, rate=sign * w)
-    elif pattern == "cross":                                               # out and back on two perpendicular lines
-        V_a, V_b = max(V_LO, V_D - 3.0), min(V_HI, V_D + 3.0)
-        legs = [(0.0, V_a), (np.pi, V_a), (np.pi / 2, V_b), (-np.pi / 2, V_b)]
-        for k in range(n):
-            d_chi, V = legs[int(k * DT / T_LEG) % 4]
-            r.step(V, chi_t=chi0 + d_chi)
-    elif pattern == "hover":                                               # stop and rotate the nose
-        for k in range(n):
-            r.step(0.0, yaw=psi0 + 2 * np.pi * (k + 1) * DT / HOVER_PERIOD)
-    else:
-        raise ValueError(pattern)
+            r.step(V, rate=sign * w)
+        elif pattern == "cross":
+            r.step(V, chi_t=chi0 + (0.0, np.pi, np.pi / 2, -np.pi / 2)[int(k * DT / T_LEG) % 4])
+        else:
+            raise ValueError(pattern)
+        k += 1
 
 
 @functools.lru_cache(maxsize=None)
@@ -182,7 +174,6 @@ def _mission(pattern, n_cycles, V_D):
     pattern and the return to the track outside the denied zone and leaves at least T_APP of straight flight on
     the track at the entry speed before the boundary. Returns positions, velocities, yaw (per DT),
     the step at which the approach starts, D_OUT and the pattern duration."""
-    T_C = pattern_time(pattern, n_cycles, V_D)
     D = D_OUT_MIN
     while True:
         r = _Ref(V_LEAD, 0.0)
@@ -191,7 +182,8 @@ def _mission(pattern, n_cycles, V_D):
         while r.pos[0] > -D or abs(_wrap(r.chi - np.pi)) > 1e-3:
             r.step(V_LEAD, chi_t=np.pi)
         k_pat = len(r.v)
-        _fly_pattern(r, pattern, T_C, V_D)
+        _fly_pattern(r, pattern, n_cycles)
+        T_C = (len(r.v) - k_pat) * DT
         k_app, x_max, n_ok = len(r.v), max(p[0] for p in r.p[k_pat:]), 0
         L_d = max(40.0, 4.0 * V_D)                                         # look-ahead distance of the track following
         while r.pos[0] < 60.0 and len(r.v) < k_app + int(900 / DT):

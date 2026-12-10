@@ -47,7 +47,7 @@ GRIDS = {
                   ablation=dict(patterns=["sweep"], N_C=[2], V_D=[8.0])),
     # test of the whole pipeline with every method of the final grid: one start on every measured wind day (the
     # evaluation wind) plus one low-gust and one standard Dryden case
-    "check": dict(patterns=["sweep", "hover"], N_C=[2], V_D=[8.0], scale=[1.0, 0.1], scale_arm=dict(patterns=["sweep"], N_C=[2]),
+    "check": dict(patterns=["sweep", "circle"], N_C=[2], V_D=[8.0], scale=[1.0, 0.1], scale_arm=dict(patterns=["sweep"], N_C=[2]),
                   dryden=([5.0], 1), intensity=[0.1, 1.0], id_base=900000, measured=("all", 1),
                   base=["S0", "S1", "S0a", "S4", "S0t", "S1t", "S2", "S1+w"],
                   ablation=dict(patterns=["sweep"], N_C=[2], V_D=[8.0])),
