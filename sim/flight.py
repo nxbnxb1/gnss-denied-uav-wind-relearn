@@ -39,10 +39,11 @@ T_BLIND = 1200.0             # s, technical end of the simulation only (flight e
                              # position error exceeds the widest corridor
 T_TAIL = 10.0                # s, wind kept after the last blind time (training labels are +-2 s means)
 HALF_W = (50.0, 100.0)       # m, half corridor widths (W = 100 m and 200 m)
-V_LO, V_HI, SWEEP_PERIOD = 2.0, quad.CFG["flight"]["pattern_speed_max_mps"], 40.0
+V_LO, V_HI, SWEEP_PERIOD = 2.0, quad.CFG["flight"]["pattern_speed_max_mps"], 20.0   # period of the speed change [s] (design)
 LAP_TIME = 60.0              # s, time of one circle lap at the mean pattern speed (design: sets the radius so that the
                              # turn stays within A_TURN at V_HI)
-T_LEG = 30.0                 # s, one leg (turn included) of the out-and-back pattern (design)
+T_LEG = 20.0                 # s, one leg (turn included) of the out-and-back pattern = one speed period, so that the
+                             # way out and the way back have the same length (design)
 AI_PERIOD = 2.0              # s, the AI module reports once per 2 s in blind flight
 AI_CORR = 10.0               # successive AI reports share most of their data: variance x (20 s / 2 s) when fused
 ALT_TUNING = (0.2, 0.5 ** 2)  # wind process noise and drag measurement variance of the alternative baseline tuning
@@ -100,7 +101,7 @@ class Recorder:
 
 
 # Every pattern changes its speed all the time between V_LO and V_HI (same sine, period SWEEP_PERIOD), slowly enough
-# for the vehicle to follow (0.7 m/s^2 at most, below A_RUN). The pattern therefore does not depend on the blind speed.
+# for the vehicle to follow (1.4 m/s^2 at most, below A_RUN). The pattern therefore does not depend on the blind speed.
 PATTERNS = ("sweep", "circle", "eight", "cross")
 R_CIRCLE = (V_HI + V_LO) / 2 * LAP_TIME / (2 * np.pi)      # m, radius of the circle and of each loop of the eight
 
