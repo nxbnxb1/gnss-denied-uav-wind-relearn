@@ -1,7 +1,7 @@
 """Trajectory figure of the final study: three measured wind cases (one per data set), one flight each.
 Left: the whole procedure in the GNSS zone (true path). Middle: true path in the denied zone, seen from above
 (sideways offset from the planned track, stretched). Right: position error against blind distance.
-Usage: python scripts/make_fig_traj.py --wind data/wind --model models/tuner_2026-12-10.pt --out fig/trajectories"""
+Usage: python scripts/make_fig_traj.py --wind data/wind --model models/tuner_2026-12-11.pt --out fig/trajectories"""
 import argparse
 import json
 import multiprocessing as mp
@@ -53,7 +53,7 @@ def fly(cid):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--wind", default="data/wind")
-    ap.add_argument("--model", default="models/tuner_2026-12-10.pt")
+    ap.add_argument("--model", default="models/tuner_2026-12-11.pt")
     ap.add_argument("--out", default="fig/trajectories")
     a = ap.parse_args()
     _A.update(wind=a.wind, model=a.model)

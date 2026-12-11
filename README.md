@@ -56,7 +56,29 @@ The full plan (scenario, patterns, grid, analysis, known limits) is in [docs/PLA
 ## Status
 
 2026-12-11: the AI filter was extended (drag-scale estimate, wind step from the AI; docs/PLAN.md section 5) and the whole
-study is being re-run. The numbers below are those of 2026-12-10, when the AI only tuned the filter's noise.
+grid was flown again (run 48679230509, commit a99a724): 2160 flights on 15 measured wind cases, none failed.
+Report: [docs/results/final_grid_2026-12-11.md](docs/results/final_grid_2026-12-11.md), all cells in
+[final_grid_2026-12-11_cells.csv](docs/results/final_grid_2026-12-11_cells.csv), learning curve in
+[docs/figures/learning_curve_2026-12-11.pdf](docs/figures/learning_curve_2026-12-11.pdf), model `models/tuner_2026-12-11.pt`.
+
+Median difference in blind distance within a flight, W = 100 m, 95 % interval over wind cases:
+
+| Comparison | Difference |
+|---|---|
+| Pattern + AI filter vs baseline (D vs A) | -3 % [-8, -1] |
+| AI filter on the straight-on vehicle (B vs A) | -3 % [-7, -0] |
+| Pattern with the default filter (C vs A) | +1 % [-1, +2] |
+| Drag-scale estimate alone (no AI), straight / pattern | 0 % / 0 % |
+| AI without fine-tuning, on top of the drag-scale estimate, straight / pattern | +1 % [-1, +3] / +1 % [-2, +3] |
+| Oracle that is given the true wind, straight on vs baseline | +43 % [+12, +81] |
+
+The extension did not help. Training stopped on the plateau rule after 250 steps with the wind error in blind
+flight unchanged (0.81 against 0.83 m/s on the validation flights), and on the measured wind the estimate still does
+not follow the wind in blind flight (follow ratio -0.02, report section 6b). On the pattern the drag-scale error
+falls from 7.4 % to 2.6 %, without a gain in blind distance. Fine-tuning in flight lowers the median distance of
+both AI arms (B 626 m against 704 m without it; D 609 m against 672 m).
+
+The earlier result, when the AI only tuned the filter's noise:
 
 2026-12-10: the final grid was flown (run 48475260179, commit 612c6e9): 2160 flights on 15 measured wind cases, none failed.
 Report: [docs/results/final_grid_2026-12-10.md](docs/results/final_grid_2026-12-10.md), all cells in
@@ -74,7 +96,7 @@ Median difference in blind distance within a flight, W = 100 m, 95 % interval ov
 | Oracle that is given the true wind, straight on vs baseline | +43 % [+14, +84] |
 
 The pattern halves the wind error at the boundary, but the blind distance hardly changes; the blind speed is what
-moves the distance most. Everything older is in `_rac/` and must not be used.
+moves the distance most (both runs). Everything older is in `_rac/` and must not be used.
 
 ## Run
 
