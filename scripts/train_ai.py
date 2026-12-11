@@ -27,6 +27,7 @@ LR, CLIP = 2e-3, 1.0
 EVAL_EVERY, N_VAL = 10, 96
 PLATEAU = dict(min_steps=250, window=4, back=5, rel=0.01)   # flat = the mean of the last 4 evaluations is not 1 % below the mean 5 evaluations (50 steps) earlier
 TICKS = tuple(int(round(t * 5)) for t in ai.LOSS_T)
+MAX_GRAPH = ai.GRAD_TICKS + TICKS[-1] + 100   # most ticks with a gradient in one batch (about 2 GB per 1000 ticks and worker)
 D = {}
 
 
@@ -68,6 +69,7 @@ def work(args):
         net = ai.make_net(); net.load_state_dict({k: torch.from_numpy(v) for k, v in state.items()})
     b = batch(idx)
     g0 = max(0, int(b["i0"].min()) + 1 - ai.GRAD_TICKS)
+    g0 = max(g0, b["mode"].shape[1] - MAX_GRAPH)                            # flights of unequal length in one batch: bounded memory
     pos, ms, ws = ai.replay(net, b, grad_from=g0, grad=train)
     err = errors(pos, b)
     j = b["i0"][:, None] + torch.arange(1, TICKS[-1] + 1)[None, :]            # the blind ticks of every flight
