@@ -11,19 +11,20 @@ A simulation study for a quadrotor. The navigation filter is a standard one (Ard
 
 The measure is the distance flown without GNSS before the position error exceeds half the corridor width.
 
-A small AI module can be added. It does **not** estimate the wind or anything else: every 2 s it sets the process
-noise of the filter (attitude, velocity, wind). It is trained on Dryden wind only, switched on when the loss is
-noticed, and fine-tuned in flight while GNSS is available.
+An "AI filter" can replace the default filter. It is the default filter with three additions: it estimates the
+drag scale of the airframe, a small AI module sets its process noise every 2 s, and without GNSS the same module
+tells it how the wind has changed (a small step added to the wind estimate). The module is trained on synthetic
+(Dryden) wind only, switched on when the GNSS loss is noticed, and fine-tuned in flight while GNSS is available.
 
 ## Groups compared
 
 | Group | Flight | Filter |
 |---|---|---|
 | A (baseline) | straight on, never turns back | default |
-| B | straight on | tuned by the AI |
+| B | straight on | AI filter |
 | C | pattern | default |
-| D | pattern | tuned by the AI |
-| E (proposal) | pattern, blind flight at the highest speed | tuned by the AI |
+| D | pattern | AI filter |
+| E (proposal) | pattern, blind flight at the highest speed | AI filter |
 
 The full plan (scenario, patterns, grid, analysis, known limits) is in [docs/PLAN.md](docs/PLAN.md).
 
@@ -53,6 +54,9 @@ The full plan (scenario, patterns, grid, analysis, known limits) is in [docs/PLA
 - Every result number in this repository must be produced by code in this repository.
 
 ## Status
+
+2026-12-11: the AI filter was extended (drag-scale estimate, wind step from the AI; docs/PLAN.md section 5) and the whole
+study is being re-run. The numbers below are those of 2026-12-10, when the AI only tuned the filter's noise.
 
 2026-12-10: the final grid was flown (run 48475260179, commit 612c6e9): 2160 flights on 15 measured wind cases, none failed.
 Report: [docs/results/final_grid_2026-12-10.md](docs/results/final_grid_2026-12-10.md), all cells in
