@@ -23,7 +23,7 @@ from sim import flight
 from sim.wind import Measured
 
 ROOT = pathlib.Path(__file__).parent.parent
-METHODS = ["S0", "S0d", "S0a", "S0n", "S0+w", "S1", "S1d", "S1a", "S1n", "S1+w"]
+METHODS = ["S0", "S0a", "S0n", "S0+w", "S1", "S1a", "S1n", "S1+w"]
 GRIDS = {
     # the final grid of the study plan of 2026-12-10
     "final": dict(patterns=list(flight.PATTERNS), N_C=[1, 2, 4], V_D=list(flight.V_BLIND), T_app=list(flight.T_APPS), per_set=5),
@@ -76,7 +76,7 @@ def _run(group):
 def smoke():
     """Fast checks before the big jobs start: determinism and the oracle."""
     spec = dict(flight_id=0, case={"kind": "dryden", "mean": 5.0, "intensity": 1.0, "id": 1}, pattern="sweep", N_C=2,
-                V_D=8.0, T_app=30.0, methods=["S0", "S0d", "S0n", "S1", "S1d", "S1n", "S0+w", "S1+w"])
+                V_D=8.0, T_app=30.0, methods=["S0", "S0n", "S1", "S1n", "S0+w", "S1+w"])
     t0 = time.time()
     a, b = flight.run_flight(spec), flight.run_flight(spec)
     dt = (time.time() - t0) / 2
@@ -84,9 +84,8 @@ def smoke():
     L = {r["method"]: round(r["L100"]) for r in a}
     T = {r["method"]: r["t100"] for r in a}
     assert T["S1+w"] >= max(T["S1"], T["S0"]) - 1e-6, f"the oracle must stay inside longest: {T}"
-    assert T["S0n"] == T["S0d"] and T["S1n"] == T["S1d"], f"without a network the AI filter must equal the drag-estimating filter: {T}"
-    k = {r["method"]: round(r["err_k"], 3) for r in a}
-    print(f"smoke OK: deterministic, distances {L}; drag scale error {k}; {dt:.1f} s per 8-method flight")
+    assert T["S0n"] == T["S0"] and T["S1n"] == T["S1"], f"without a network the AI filter must equal the default filter: {T}"
+    print(f"smoke OK: deterministic, distances {L}; {dt:.1f} s per 6-method flight")
 
 
 if __name__ == "__main__":

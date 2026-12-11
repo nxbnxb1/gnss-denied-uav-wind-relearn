@@ -2,7 +2,6 @@
 
 Groups of the study plan: A = S0 (straight on, default filter; the BASELINE), B = S0a (straight on, AI filter),
 C = S1 (pattern, default filter), D = S1a (pattern, AI filter), E = D flown blind at the highest speed.
-AI filter = the filter estimates the drag scale, the AI tunes its process noise and gives it a wind step without GNSS.
 The measure is the blind distance flown before the true-vs-estimated position error exceeds W/2.
 Uncertainty: 95 % bootstrap intervals that resample WIND CASES (flights in the same wind are not independent).
 Usage: python scripts/merge_grid.py results [--train models/train_report.json] [--cells cells.csv]"""
@@ -15,21 +14,14 @@ import sys
 import numpy as np
 
 GROUP = {"S0": "A", "S0a": "B", "S1": "C", "S1a": "D"}
-NAME = {"S0": "A  straight, default filter (baseline)", "S0d": "   straight, default filter + drag-scale estimate (no AI)",
-        "S0a": "B  straight, AI filter", "S0n": "   straight, AI filter without fine-tuning",
-        "S1": "C  pattern, default filter", "S1d": "   pattern, default filter + drag-scale estimate (no AI)",
-        "S1a": "D  pattern, AI filter", "S1n": "   pattern, AI filter without fine-tuning",
+NAME = {"S0": "A  straight, default filter (baseline)", "S0a": "B  straight, AI filter", "S0n": "   straight, AI filter without fine-tuning",
+        "S1": "C  pattern, default filter", "S1a": "D  pattern, AI filter", "S1n": "   pattern, AI filter without fine-tuning",
         "S0+w": "   ORACLE straight, true wind given", "S1+w": "   ORACLE pattern, true wind given"}
 ORDER = list(NAME)
-AI = ("S0a", "S0n", "S1a", "S1n")
 PAIRS = [("S0a", "S0", "B vs A: AI filter, straight"), ("S1", "S0", "C vs A: pattern, default filter"),
          ("S1a", "S0", "D vs A: pattern + AI filter"), ("S1a", "S1", "D vs C: AI filter, on the pattern arm"),
-         ("S1a", "S0a", "D vs B: pattern, with the AI filter"),
-         ("S0d", "S0", "drag-scale estimate alone, straight"), ("S1d", "S1", "drag-scale estimate alone, pattern"),
-         ("S0n", "S0d", "AI (noise + wind step) on top of the drag estimate, straight"),
-         ("S1n", "S1d", "AI (noise + wind step) on top of the drag estimate, pattern"),
-         ("S0a", "S0n", "fine-tuning, straight"), ("S1a", "S1n", "fine-tuning, pattern"),
-         ("S0+w", "S0", "oracle vs A (room left by the wind)"), ("S1+w", "S1", "oracle vs C")]
+         ("S1a", "S0a", "D vs B: pattern, with the AI filter"), ("S0a", "S0n", "fine-tuning, straight"),
+         ("S1a", "S1n", "fine-tuning, pattern"), ("S0+w", "S0", "oracle vs A (room left by the wind)"), ("S1+w", "S1", "oracle vs C")]
 RNG = np.random.default_rng(1)
 
 
@@ -176,34 +168,12 @@ def main():
               + " | ".join(f"{np.median([num(by[(f, m)]['L100']) for f in fs]):.0f}" for m in meth) + " |")
     print()
     print("## 6. State of the filter at the boundary and what the AI set (medians)\n")
-    print("| method | wind error [m/s] | velocity error [m/s] | drag-scale error [%] | accel-bias error [m/s^2] | tilt error [deg] | heading error [deg] | "
-          "factor attitude: boundary / blind | velocity | wind |\n|---|---|---|---|---|---|---|---|---|---|")
+    print("| method | wind error [m/s] | velocity error [m/s] | accel-bias error [m/s^2] | tilt error [deg] | heading error [deg] | "
+          "factor attitude: boundary / blind | velocity | wind |\n|---|---|---|---|---|---|---|---|---|")
     for m in meth:
         g = lambda k: np.nanmedian([num(by[(f, m)].get(k)) for f in full])                    # noqa: E731
-        fac = " | ".join(f"{g(f'f_{n}_0'):.2f} / {g(f'f_{n}_blind'):.2f}" if m in AI else "1 / 1" for n in ("att", "vel", "wind"))
-        print(f"| {NAME[m]} | {g('err_w'):.2f} | {g('err_v'):.2f} | {100 * g('err_k'):.1f} | {g('err_b'):.3f} | {g('err_tilt'):.2f} | {g('err_yaw'):.2f} | {fac} |")
-    print()
-    print("## 6b. Does the wind estimate follow the wind in blind flight?\n")
-    print("Change of the 5 s mean wind from the first 5 s of blind flight to the 5 s before 30 s and 60 s: true wind against the "
-          "filter's estimate. Follow ratio = least-squares slope of the estimated change on the true change (1 = follows fully, "
-          "0 = does not follow); added wind error = |estimated change - true change|; position error = growth since the boundary.\n")
-    print("| method | true change, median [m/s] 30 s / 60 s | follow ratio 30 s / 60 s | added wind error, median [m/s] 30 s / 60 s | "
-          "position error, median [m] 30 s / 60 s | across the track 60 s | along the track 60 s |\n|---|---|---|---|---|---|---|")
-    for m in meth:
-        if m in ("S0+w", "S1+w"):
-            continue
-        cells = [[], [], [], []]
-        for T in (30, 60):
-            wt = np.array([[num(by[(f, m)].get(f"dwt_a{T}")), num(by[(f, m)].get(f"dwt_c{T}"))] for f in full])
-            we = np.array([[num(by[(f, m)].get(f"dwe_a{T}")), num(by[(f, m)].get(f"dwe_c{T}"))] for f in full])
-            ep = np.array([[num(by[(f, m)].get(f"ea{T}")), num(by[(f, m)].get(f"ec{T}"))] for f in full])
-            ok = np.isfinite(wt).all(1) & np.isfinite(we).all(1)
-            wt, we = wt[ok], we[ok]
-            cells[0].append(f"{np.median(np.linalg.norm(wt, axis=1)):.2f}")
-            cells[1].append(f"{(wt * we).sum() / max((wt ** 2).sum(), 1e-12):+.2f}")
-            cells[2].append(f"{np.median(np.linalg.norm(we - wt, axis=1)):.2f}")
-            cells[3].append(f"{np.nanmedian(np.linalg.norm(ep, axis=1)):.1f}")
-        print(f"| {NAME[m]} | " + " | ".join(" / ".join(c) for c in cells) + f" | {np.nanmedian(np.abs(ep[:, 1])):.1f} | {np.nanmedian(np.abs(ep[:, 0])):.1f} |")
+        fac = " | ".join(f"{g(f'f_{n}_0'):.2f} / {g(f'f_{n}_blind'):.2f}" if m in ("S0a", "S0n", "S1a", "S1n") else "1 / 1" for n in ("att", "vel", "wind"))
+        print(f"| {NAME[m]} | {g('err_w'):.2f} | {g('err_v'):.2f} | {g('err_b'):.3f} | {g('err_tilt'):.2f} | {g('err_yaw'):.2f} | {fac} |")
     print()
     for m in ("S0a", "S1a"):
         if m in meth:
@@ -221,13 +191,8 @@ def main():
             print(f"Training flights {h['n_train']}, validation flights {h['n_val']}; optimiser steps {h['steps'][-1]} "
                   f"({h['steps'][-1] * h['flights_per_step']} flight passes), {h.get('hours', 0):.1f} h; stopped: {h['stop'] or 'time budget'}.\n")
             print("| | loss [m/s] | " + " | ".join(f"error growth after {t:.0f} s [m]" for t in h["loss_times_s"]) + " |\n|---|---|" + "---|" * len(h["loss_times_s"]))
-            print("| filter with drag-scale estimate, no AI | " + f"{h['baseline']['loss']:.4f} | " + " | ".join(f"{x:.2f}" for x in h["baseline"]["err"]) + " |")
+            print("| default filter | " + f"{h['baseline']['loss']:.4f} | " + " | ".join(f"{x:.2f}" for x in h["baseline"]["err"]) + " |")
             print(f"| AI filter (best step {h['steps'][ib]}) | {v[ib]['loss']:.4f} | " + " | ".join(f"{x:.2f}" for x in v[ib]["err"]) + " |")
-            if "werr" in v[ib]:
-                wb, wa = h["baseline"]["werr"], v[ib]["werr"]
-                print(f"\nWind error in blind flight on the validation flights [m/s], after 30 s / 60 s / 150 s / mean over 150 s: "
-                      f"without AI {' / '.join(f'{x:.2f}' for x in wb)}; with AI {' / '.join(f'{x:.2f}' for x in wa)}. "
-                      f"The loss is the position term plus {h.get('w_loss', 0.3)} times the mean wind error.")
             print(f"\nMean factors set by the AI on the validation flights: at the boundary {np.round(v[ib]['f0'], 2).tolist()}, "
                   f"after 150 s blind {np.round(v[ib]['f1'], 2).tolist()} (attitude, velocity, wind).")
         except Exception as e:                                                               # noqa: BLE001

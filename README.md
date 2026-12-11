@@ -11,10 +11,9 @@ A simulation study for a quadrotor. The navigation filter is a standard one (Ard
 
 The measure is the distance flown without GNSS before the position error exceeds half the corridor width.
 
-An "AI filter" can replace the default filter. It is the default filter with three additions: it estimates the
-drag scale of the airframe, a small AI module sets its process noise every 2 s, and without GNSS the same module
-tells it how the wind has changed (a small step added to the wind estimate). The module is trained on synthetic
-(Dryden) wind only, switched on when the GNSS loss is noticed, and fine-tuned in flight while GNSS is available.
+An "AI filter" can replace the default filter: a small AI module sets the filter's process noise (attitude,
+velocity, wind) every 2 s. It does **not** estimate the wind or anything else. It is trained on synthetic (Dryden)
+wind only, switched on when the GNSS loss is noticed, and fine-tuned in flight while GNSS is available.
 
 ## Groups compared
 
@@ -54,6 +53,9 @@ The full plan (scenario, patterns, grid, analysis, known limits) is in [docs/PLA
 - Every result number in this repository must be produced by code in this repository.
 
 ## Status
+
+2026-12-11 (later): the extension below was withdrawn. The code is back to the AI module of 2026-12-10 with its
+trained parameters (`models/tuner_2026-12-10.pt`); the extended version is at commit a99a724.
 
 2026-12-11: the AI filter was extended (drag-scale estimate, wind step from the AI; docs/PLAN.md section 5) and the whole
 grid was flown again (run 48679230509, commit a99a724): 2160 flights on 15 measured wind cases, none failed.

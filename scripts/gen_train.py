@@ -1,5 +1,5 @@
 """Generate training flights for the AI module: full procedure + blind flight in Dryden wind (never measured wind).
-Each flight stores the sensor data from the moment the AI is switched on, and the true position and the true wind as labels.
+Each flight stores the sensor data from the moment the AI is switched on, and the true position as the label.
 Usage: python scripts/gen_train.py --n 4000 --shard 0 --of 20 --out train/shard_00.npz"""
 import argparse
 import multiprocessing as mp
@@ -12,7 +12,7 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 from sim import flight
 
-SEQ = ("imu", "mag", "mode", "gnss", "baro", "truth", "wtrue")
+SEQ = ("imu", "mag", "mode", "gnss", "baro", "truth")
 ONE = ("x0", "P0", "R0", "n_g", "seed", "straight", "V_D", "T_app")
 
 

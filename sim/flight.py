@@ -4,9 +4,8 @@ Causal controls built in here:
   - every method of a flight branches from the SAME state at the boundary (copies), so the blind legs see the
     same wind, the same true vehicle and the same sensor-noise stream; only the filter settings differ;
   - the straight arm (never turns back) crosses its boundary at the same wind time as the pattern arm;
-  - the AI module tunes the filter's process noise and, without GNSS, gives the filter a wind step; it never sees
-    the true wind or the true position, and only data up to the current time (oracle methods are marked as such);
-  - from the moment the AI is switched on, the filter it works on (and the "d" filter) also estimates the drag scale.
+  - the AI module tunes the filter's process noise only; it never sees the true wind or the true position, and
+    only data up to the current time (oracle methods are marked as such).
 """
 import copy
 import functools
@@ -15,7 +14,7 @@ import numpy as np
 
 from . import ai as ai_mod
 from . import quad
-from .nav import EKF, IBM, IK, IP, IV, IW, K_NOM, N, Sensors, att_error
+from .nav import EKF, IBM, IK, IP, IV, IW, K_NOM, Sensors, att_error
 from .wind import Wind, dryden
 
 DT = 0.01                    # s, truth and control step
@@ -45,15 +44,12 @@ T_LEG = 20.0                 # s, one leg (turn included) of the out-and-back pa
 V_BLIND = (2.0, 5.0, 8.0, V_HI)   # m/s, blind speeds of the grid; the proposed procedure flies blind at V_HI
 # methods: letter of the study plan -> what flies
 #   S0   A  straight on, default filter (the BASELINE of every comparison)
-#   S0a  B  straight on, AI filter: drag scale estimated, noise tuned and wind step given by the AI (fine-tuned in flight)
+#   S0a  B  straight on, filter tuned by the AI (fine-tuned in flight)
 #   S1   C  pattern, default filter
-#   S1a  D  pattern, AI filter as in B;  E = D at V_HI
-#   S0d, S1d   default filter that also estimates the drag scale, no AI (shows what the drag estimate alone gives)
+#   S1a  D  pattern, filter tuned by the AI (fine-tuned in flight);  E = D at V_HI
 #   S0n, S1n   as S0a, S1a without the fine-tuning in flight (shows what the fine-tuning adds)
-#   S0+w, S1+w ORACLE: default filter that is given the true wind at every step (reference, not a competitor)
-STRAIGHT = ("S0", "S0a", "S0n", "S0d", "S0+w")
-K_SIGMA = 0.10               # standard deviation given to the drag scale when its estimation is switched on (design; the
-                             # airframe file states that the true drag is within 15 % of the model)
+#   S0+w, S1+w ORACLE: default filter that is given the true wind at every step (upper bound, not a competitor)
+STRAIGHT = ("S0", "S0a", "S0n", "S0+w")
 AI_METHODS = ("S0a", "S1a", "S0n", "S1n")
 
 
@@ -212,15 +208,14 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
     the velocity only.
     boundary = (point, unit vector of the entry course): GNSS exists only where the TRUE position is on the near
     side of the boundary; without GNSS the vehicle steers on the default filter's own position and velocity.
-    Three filters run side by side: the default one ("ekf"), the one the AI works on ("ai") and the default one with
-    drag-scale estimation ("kd"); they are identical until the AI is switched on. From then on "ai" and "kd" estimate
-    the drag scale. That happens at step k_rec, or, with k_rec = "gnss", at the first GNSS fix after an
+    Two filters run side by side: the default one ("ekf") and the one the AI tunes ("ai"); they are identical until
+    the AI is switched on. That happens at step k_rec, or, with k_rec = "gnss", at the first GNSS fix after an
     outage (the loss has been noticed and the vehicle is back in the GNSS zone).
     k_stop: from this step on, stop at the first 0.2 s tick at which the vehicle is across the boundary."""
     p_ref, v_ref, a_ref, psi_ref = ref
     q, c, sensors = st["q"], st["c"], st["sensors"]
-    main, aif, kd, tuner = st["ekf"], st["ai"], st["kd"], st.get("tuner")
-    filters = (main, aif, kd)
+    main, aif, tuner = st["ekf"], st["ai"], st.get("tuner")
+    filters = (main, aif)
     c.hold_xy = p_ref is not None
     p0 = q.p[:2].copy()
     p_sp, v_sp, a_sp = np.array([0, 0, -ALT]), np.zeros(3), np.zeros(3)
@@ -264,7 +259,7 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
                     for f in filters:
                         f.update_baro(z_baro)                              # height without GNSS
                     if tuner is not None:
-                        tuner.tick(aif, 1, None, None, z_baro, q.p, wind(t0 + k * DT))
+                        tuner.tick(aif, 1, None, None, z_baro, q.p)
                     if k_stop is not None and k >= k_stop:
                         break
                 else:
@@ -272,12 +267,9 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
                     for f in filters:
                         f.update_gnss(pg, vg)
                     if tuner is None and (k_rec == "gnss" and lost or k_rec not in (None, "gnss") and k >= k_rec):
-                        ik = np.arange(N)[IK]
-                        for f in (aif, kd):                                # the drag scale becomes an estimated state
-                            f.P[ik, ik] = K_SIGMA ** 2
                         tuner, k_first = ai_mod.Tuner(st["net"], aif, sensors.sig_baro, st["seed"]), k   # AI switched on
                     elif tuner is not None:
-                        tuner.tick(aif, 0, pg, vg, None, q.p, wind(t0 + k * DT))
+                        tuner.tick(aif, 0, pg, vg, None, q.p)
     else:
         if k_stop is not None:
             raise RuntimeError("the vehicle did not reach the boundary")
@@ -296,7 +288,7 @@ def lead_in(truth, wind, scale=1.0, T_lead=T_LEAD, net=None):
     pg, vg = sensors.gnss(q.p, q.v)
     R0 = sensors.initial_attitude(q.R)
     st = {"q": q, "c": quad.Controller(hold_xy=False), "sensors": sensors, "ekf": EKF(pg, vg, R0, scale),
-          "ai": EKF(pg, vg, R0, scale), "kd": EKF(pg, vg, R0, scale), "net": net, "seed": truth.seed, "t": T_LEAD_END - T_lead}
+          "ai": EKF(pg, vg, R0, scale), "net": net, "seed": truth.seed, "t": T_LEAD_END - T_lead}
     n = int(round(T_lead / DT))
     _advance(st, (None, np.tile(v0, (n, 1)), np.zeros((n, 2)), np.full(n, truth.psi_d)), wind, st["t"])
     st["t"] = T_LEAD_END
@@ -379,7 +371,7 @@ def blind_leg(state, ekf, wind, V_D, psi_d, tuner=None, t_max=T_BLIND, stop=True
                 if tuner is not None:
                     tuner.drag_mag(ekf, z_mag)
                     if k % 20 == 19:
-                        tuner.tick(ekf, 2, None, None, z_baro, q.p, w_now)
+                        tuner.tick(ekf, 2, None, None, z_baro, q.p)
                 e = ekf.x[IP] - q.p[:2]
                 err = np.sqrt(e @ e)
                 if early is not None and (k + 1) in (1000, 3000, 6000):   # diagnostics: error growth since the boundary
@@ -410,11 +402,11 @@ def configure(method, state, wind):
                 state["ft"] = (tuner.net, rep)
             tuner.net, rep = state["ft"]
         return e, tuner, rep
-    e = state["kd" if method in ("S0d", "S1d") else "ekf"].copy()
+    e = state["ekf"].copy()
     e.t = state["t_h"]                                                     # filter clock = wind time from here on
     if method in ("S0+w", "S1+w"):
         e.wind_truth = wind                                                # ORACLE: true wind at every step
-    elif method not in ("S0", "S1", "S0d", "S1d"):
+    elif method not in ("S0", "S1"):
         raise ValueError(method)
     return e, None, {}
 

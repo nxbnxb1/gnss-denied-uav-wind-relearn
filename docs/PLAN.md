@@ -1,4 +1,4 @@
-# Study plan (final, 2026-12-10; AI wind step and drag-scale estimate added 2026-12-11)
+# Study plan (final, 2026-12-10; a wind-step extension of the AI was tried and withdrawn on 2026-12-11, see section 5)
 
 This file is the single description of what is simulated and compared. Code and this file must agree; where a
 number is given here, the place in the code or configuration that holds it is named. "design" marks a choice of
@@ -8,7 +8,7 @@ this study; everything else carries its source in `config/uav_solo.toml`.
 
 A quadrotor on a straight mission enters a zone without GNSS. Does it get farther into the zone if it first turns
 back, flies a pattern in the GNSS zone to re-learn the wind and its sensor errors, and then flies in again? And
-does a small AI module that tunes the navigation filter and tells it how the wind changes help?
+does a small AI module that tunes the navigation filter help?
 
 ## 2. Scenario (`sim/flight.py`)
 
@@ -46,59 +46,50 @@ they do not depend on the blind speed. All numbers are design.
 | eight | two laps in opposite directions, radius 62 m | 120 / 240 / 480 s |
 | cross | out and back on two perpendicular lines, 20 s per leg | 80 / 160 / 320 s |
 
-## 5. The AI filter (`sim/ai.py`, `sim/flight.py`)
+## 5. The AI module (`sim/ai.py`)
 
-Decided on 2026-12-11, after the first final run showed that no method noticed wind changes in blind flight
-(`docs/results/final_grid_2026-12-10.md`). The AI filter is the default filter plus three things:
-
-1. **Drag-scale estimate (no AI).** The filter has two states for the ratio true drag / model drag (body x and y).
-   In the default filter they are fixed at 1. In the AI filter they are estimated from the moment the AI is switched
-   on, starting with a standard deviation of 0.10 (`K_SIGMA`, design; the airframe file puts the true drag within
-   15 % of the model).
-2. **Noise tuning (AI).** Every 2 s the network sets the process noise of attitude, of velocity and of wind for the
-   next 2 s, each as a factor between 1/10 and 10 on the EK3 default.
-3. **Wind step (AI).** Without GNSS the network also gives, every 2 s, the change of the wind since its last
-   decision: at most 0.3 m/s per axis (`D_MAX`), in the heading frame (forward, right). The step is added to the
-   filter's wind states. With GNSS this output is not used.
-
-The network is a small recurrent one (GRU, 32 units, 18 inputs, 5 outputs). An untrained network gives factor 1
-three times and a zero wind step, i.e. the filter of point 1 alone (checked in `scripts/run_grid.py --smoke`).
+The filter estimates everything, the wind included. The AI estimates nothing. It is a small recurrent network
+(GRU, 32 units, 14 inputs) that every 2 s sets three numbers for the next 2 s: the process noise of attitude, of
+velocity and of wind, each as a factor between 1/10 and 10 on the EK3 default. An untrained network gives the
+factor 1 three times, i.e. exactly the default filter (checked in `scripts/run_grid.py --smoke`).
 
 - Inputs (summary of the last 2 s): mean and spread of the body x/y accelerometer signal, spread of the gyro signal,
   mean and size of the drag innovation, size of the heading innovation, share of the time with GNSS, size of the GNSS
-  velocity and position innovations, air-relative speed and air-relative velocity (body x/y) estimated by the filter,
-  ground velocity estimated by the filter (heading frame), time without GNSS. No true wind, no true position.
+  velocity and position innovations, air-relative speed estimated by the filter, time without GNSS.
 - It is switched on when the loss has been noticed (first GNSS fix after the outage) and stays on in blind flight.
   On the straight-on vehicle it is switched on at the same moment.
 - Training: Dryden wind only (`scripts/gen_train.py`, `scripts/train_ai.py`), mean wind 0-7 m/s and intensity 0.3-1.5 so that the gusts cover the range seen in the measured sets (wind statistics only). The loss is the growth of the
-  position error in blind flight divided by the blind time, at 30, 60, 90, 120 and 150 s, plus 0.3 times the mean
-  error of the filter's wind estimate in blind flight (`W_LOSS`; the true wind of the simulation is a training label
-  only). The filter is re-implemented in PyTorch so that the gradient can be taken through it;
-  `scripts/check_ai.py` checks that this copy reproduces the numpy filter (also on a full simulated flight).
-  Training runs at least 250 steps and stops when the loss on the validation flights (seeds divisible by 10, never
-  used for a gradient) has been flat; the learning curve is drawn by `scripts/make_fig_learning.py`.
-- Approximation in training: the sensor data of the blind part were recorded without the network in the
+  position error in blind flight divided by the blind time, at 30, 60, 90, 120 and 150 s. The filter is
+  re-implemented in PyTorch so that the gradient can be taken through it; `scripts/check_ai.py` checks that this
+  copy reproduces the numpy filter (also on a full simulated flight). Training stops when the error on the
+  validation flights (seeds divisible by 10, never used for a gradient) has been flat; the learning curve is
+  drawn by `scripts/make_fig_learning.py`.
+- Approximation in training: the sensor data of the blind part were recorded with the default filter in the
   control loop. The evaluation flights are closed loop.
 - Fine-tuning in flight (`Tuner.finetune`): at the boundary, from the flight's own GNSS-zone data. Windows of 10 s
-  with GNSS followed by 30 s in which GNSS is hidden from the filter; the position is then compared with GNSS; six
-  gradient steps on the output layer (noise factors and wind step). The change is kept only if it does not make the
-  windows that were not used for the steps worse. No true wind is used.
+  with GNSS followed by 30 s in which GNSS is hidden from the filter; the position is then compared with GNSS; three
+  gradient steps on the output layer. The change is kept only if it does not make the windows that were not used
+  for the steps worse.
 
-All sizes and rates are design.
+All sizes and rates of the module are design.
+
+Tried and withdrawn (2026-12-11): an AI filter that also estimated the drag scale and received a wind step from the
+network without GNSS (code at commit a99a724). On the full grid it did not follow the wind in blind flight and flew
+3 % less far than the baseline (`docs/results/final_grid_2026-12-11.md`, model `models/tuner_2026-12-11.pt`). The
+module is back to the one described here, with the parameters trained on 2026-12-10 (`models/tuner_2026-12-10.pt`).
 
 ## 6. Groups
 
 | Group | Code name | Flight | Filter |
 |---|---|---|---|
 | A (baseline of every comparison) | S0 | straight on | default |
-| B | S0a | straight on | AI filter |
+| B | S0a | straight on | tuned by the AI |
 | C | S1 | pattern | default |
-| D | S1a | pattern | AI filter |
-| E (the proposal) | S1a at 11 m/s | pattern, blind flight at the highest speed | AI filter |
+| D | S1a | pattern | tuned by the AI |
+| E (the proposal) | S1a at 11 m/s | pattern, blind flight at the highest speed | tuned by the AI |
 
-Extra legs, not groups: S0d and S1d (default filter with the drag-scale estimate, no AI: shows what point 1 gives
-alone), S0n and S1n (AI filter without the fine-tuning in flight), S0+w and S1+w (oracle: the default filter is
-given the true wind; a reference, not a competitor, and not a clean upper bound because its drag scale stays wrong).
+Extra legs, not groups: S0n and S1n (AI without the fine-tuning in flight: shows what the fine-tuning adds), S0+w
+and S1+w (oracle: the default filter is given the true wind; an upper bound, not a competitor).
 
 E is compared with every cell of the groups A-D.
 
@@ -112,7 +103,7 @@ E is compared with every cell of the groups A-D.
 | Run-up | 30, 60, 120 s |
 | Blind speed | 2, 5, 8, 11 m/s |
 
-15 x 4 x 3 x 3 x 4 = 2160 flights, 10 blind legs each. Every leg of a flight starts from the same state at the
+15 x 4 x 3 x 3 x 4 = 2160 flights, 8 blind legs each. Every leg of a flight starts from the same state at the
 boundary (same wind, same true vehicle, same sensor noise); only the filter settings differ.
 
 Wind cases (`scripts/select_wind.py`, `docs/results/wind_cases_2026-12-10.md`): chosen from the wind alone, before
