@@ -371,7 +371,7 @@ def blind_leg(state, ekf, wind, V_D, psi_d, tuner=None, t_max=T_BLIND, stop=True
                 z_baro = sensors.baro(q.p)
                 ekf.update_baro(z_baro)                                    # height without GNSS
                 if path is not None:                                       # figures only
-                    path.append((q.p[0], q.p[1], ekf.x[6], ekf.x[7]))
+                    path.append((q.p[0], q.p[1], ekf.x[6], ekf.x[7], w_now[0], w_now[1], ekf.x[15], ekf.x[16]))
             if k % 10 == 9:
                 z_mag = sensors.mag(q.R)
                 ekf.update_drag(a_m[:2])
