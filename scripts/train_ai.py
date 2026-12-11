@@ -1,7 +1,8 @@
 """Train the AI module (sim/ai.py) on the Dryden training flights.
 
 The loss is the growth of the horizontal position error in blind flight divided by the blind time [m/s], averaged
-over 30, 60, 90, 120, 150 s. Its gradient is taken through the PyTorch copy of the navigation filter.
+over 30, 60, 90, 120, 150 s, plus ai.W_LOSS times the mean error of the filter's wind estimate in blind flight [m/s].
+Its gradient is taken through the PyTorch copy of the navigation filter.
 Validation: flights whose seed is a multiple of 10 (never used for a gradient). The curve of the validation error
 against the training step is the learning curve; training stops when it has been flat (see PLATEAU) or when the
 time budget of this job is used up (the next job continues from models/last.pt).
@@ -24,7 +25,7 @@ from sim import ai
 BS, N_WORK = 8, os.cpu_count() or 4       # flights per worker batch (memory: about 2 GB per worker); one optimiser step uses N_WORK batches
 LR, CLIP = 2e-3, 1.0
 EVAL_EVERY, N_VAL = 10, 96
-PLATEAU = dict(min_steps=100, window=4, back=8, rel=0.01)   # flat = the mean of the last 4 evaluations is not 1 % below the mean 8 evaluations (80 steps) earlier
+PLATEAU = dict(min_steps=250, window=4, back=8, rel=0.01)   # flat = the mean of the last 4 evaluations is not 1 % below the mean 8 evaluations (80 steps) earlier
 TICKS = tuple(int(round(t * 5)) for t in ai.LOSS_T)
 D = {}
 
@@ -44,7 +45,7 @@ def batch(idx):
         for j, i in enumerate(idx):
             out[j, : D["len"][i]] = D[k][D["off"][i]: D["off"][i + 1]]
         return torch.from_numpy(out)
-    b = {k: seq(k) for k in ("imu", "mag", "gnss", "baro", "truth")}
+    b = {k: seq(k) for k in ("imu", "mag", "gnss", "baro", "truth", "wtrue")}
     b["mode"] = seq("mode", 3)
     for k in ("x0", "P0", "R0"):
         b[k] = torch.from_numpy(np.array([D[k][i] for i in idx], np.float64))
@@ -67,9 +68,13 @@ def work(args):
         net = ai.make_net(); net.load_state_dict({k: torch.from_numpy(v) for k, v in state.items()})
     b = batch(idx)
     g0 = max(0, int(b["i0"].min()) + 1 - ai.GRAD_TICKS)
-    pos, ms = ai.replay(net, b, grad_from=g0, grad=train)
+    pos, ms, ws = ai.replay(net, b, grad_from=g0, grad=train)
     err = errors(pos, b)
-    loss = (err / torch.tensor(ai.LOSS_T)).mean(1)
+    j = b["i0"][:, None] + torch.arange(1, TICKS[-1] + 1)[None, :]            # the blind ticks of every flight
+    r2 = torch.arange(len(idx))[:, None]
+    werr = torch.sqrt(((ws[r2, j] - b["wtrue"][r2, j]) ** 2).sum(2) + 1e-12)  # wind error in blind flight (B, ticks)
+    loss = (err / torch.tensor(ai.LOSS_T)).mean(1) + ai.W_LOSS * werr.mean(1)
+    err = torch.cat([err, werr[:, [TICKS[0] - 1, TICKS[1] - 1, TICKS[-1] - 1]], werr.mean(1, keepdim=True)], 1)
     grads = None
     if train:
         loss.mean().backward()
@@ -83,7 +88,8 @@ def work(args):
 def evaluate(pool, state, groups):
     res = pool.map(work, [(state, g, False) for g in groups])
     loss, err, f = (np.concatenate([r[i] for r in res]) for i in (1, 2, 3))
-    return dict(loss=float(loss.mean()), err=[float(x) for x in err.mean(0)], f0=[float(x) for x in f[:, 0].mean(0)],
+    n_t = len(TICKS)
+    return dict(loss=float(loss.mean()), err=[float(x) for x in err[:, :n_t].mean(0)], werr=[float(x) for x in err[:, n_t:].mean(0)], f0=[float(x) for x in f[:, 0].mean(0)],
                 f1=[float(x) for x in f[:, 1].mean(0)])
 
 
@@ -110,7 +116,7 @@ if __name__ == "__main__":
     net = ai.make_net()
     opt = torch.optim.Adam(net.parameters(), lr=LR)
     hist = dict(steps=[], train=[], val=[], n_train=len(tr), n_val=len(val), loss_times_s=list(ai.LOSS_T), stop="",
-                flights_per_step=BS * N_WORK, hours=0.0)
+                flights_per_step=BS * N_WORK, hours=0.0, w_loss=ai.W_LOSS)
     best, step = float("inf"), 0
     rng = np.random.default_rng(0)
     last = pathlib.Path(a.resume) / "last.pt" if a.resume else None
@@ -139,7 +145,7 @@ if __name__ == "__main__":
                     torch.save({"state": net.state_dict(), "step": step, "val": v}, out / "tuner.pt")
                 torch.save({"state": net.state_dict(), "opt": opt.state_dict(), "hist": hist, "best": best, "step": step}, out / "last.pt")
                 print(f"step {step:5d}  val {v['loss']:.4f} (default {hist['baseline']['loss']:.4f})  err60 {v['err'][1]:.2f} m  "
-                      f"err150 {v['err'][4]:.2f} m  factors at boundary {np.round(v['f0'], 2)}  blind {np.round(v['f1'], 2)}  "
+                      f"err150 {v['err'][4]:.2f} m  wind err 30/60/150 s, mean {np.round(v['werr'], 2)} m/s  factors at boundary {np.round(v['f0'], 2)}  blind {np.round(v['f1'], 2)}  "
                       f"{(time.time() - t_start) / 60:.0f} min", flush=True)
                 vl, P = [x["loss"] for x in hist["val"]], PLATEAU
                 if step >= P["min_steps"] and len(vl) >= P["window"] + P["back"]:

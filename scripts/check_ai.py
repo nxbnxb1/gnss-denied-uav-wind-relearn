@@ -17,6 +17,7 @@ def fake_flight(net, seed, n_gnss=460, n_blind=60):
     R0 = quad.yaw_rot(rng.uniform(0, 6)) @ quad.expm_so3(rng.normal(0, 0.05, 3))
     p, v = np.array([10.0, -20.0, -50.0]), np.array([6.0, 2.0, 0.0])
     ekf = nav.EKF(p, v, R0)
+    ekf.P[[18, 19], [18, 19]] = 0.1 ** 2                           # drag scale estimated, as in flight
     tun = ai.Tuner(net, ekf, 0.5, seed)
     for t in range(n_gnss + n_blind):
         mode = 0 if t < n_gnss - 1 else 1 if t == n_gnss - 1 else 2
@@ -52,7 +53,7 @@ def to_batch(recs):
             a = np.asarray(r[key], np.float64 if key != "mode" else np.int64)
             out.append(np.concatenate([a, np.full((T - len(a),) + a.shape[1:], fill, a.dtype)]))
         return torch.tensor(np.array(out))
-    d = {k: pad(k) for k in ("imu", "mag", "gnss", "baro", "truth")}
+    d = {k: pad(k) for k in ("imu", "mag", "gnss", "baro", "truth", "wtrue")}
     d["mode"] = pad("mode", 3)
     for k in ("x0", "P0", "R0"):
         d[k] = torch.tensor(np.array([r[k] for r in recs]))
@@ -68,9 +69,11 @@ if __name__ == "__main__":
         tuns = [fake_flight(n, 1), fake_flight(n, 2, n_gnss=230, n_blind=50)]
         recs = [t.record() for t in tuns]
         t0 = time.time()
-        pos, ms = ai.replay(n, to_batch(recs), grad=False)
+        pos, ms, ws = ai.replay(n, to_batch(recs), grad=False)
         dt = time.time() - t0
         err = max(float(np.abs(pos[b, : len(r["est"])].numpy() - r["est"]).max()) for b, r in enumerate(recs))
+        ew = max(float(np.abs(ws[b, : len(r["west"])].numpy() - r["west"]).max()) for b, r in enumerate(recs))
+        assert ew < 1e-6, f"wind estimate torch vs numpy {ew:.2e}"
         em = max(float(np.abs(ms[b, : len(r["m"])].numpy() - r["m"]).max()) for b, r in enumerate(recs))
         rng_m = float(np.abs(recs[0]["m"]).max())
         print(f"{name}: largest position difference torch vs numpy {err:.2e} m, factor difference {em:.2e} "
@@ -80,8 +83,8 @@ if __name__ == "__main__":
     # gradient through the filter and fine-tuning
     b = to_batch(recs)
     i0 = torch.tensor([459, 229])
-    pos, _ = ai.replay(net, b, grad_from=100)
-    loss = ai.drift_loss(pos, b["truth"], i0, (25, 50)).mean()
+    pos, _, ws = ai.replay(net, b, grad_from=100)
+    loss = ai.drift_loss(pos, b["truth"], i0, (25, 50)).mean() + (ws[:, -1] ** 2).sum()
     loss.backward()
     g = float(sum((p.grad ** 2).sum() for p in net.parameters() if p.grad is not None) ** 0.5)
     assert np.isfinite(g) and g > 0, "no gradient through the filter"
@@ -93,8 +96,9 @@ if __name__ == "__main__":
         from sim import flight
         t0 = time.time()
         rec = flight.training_sample(3, net=net, t_blind=40.0)
-        pos, ms = ai.replay(net, to_batch([rec]), grad=False)
+        pos, ms, ws = ai.replay(net, to_batch([rec]), grad=False)
         err = float(np.abs(pos[0].numpy() - rec["est"]).max())
+        assert float(np.abs(ws[0].numpy() - rec["west"]).max()) < 1e-5, "wind estimate: the replay does not reproduce the flight"
         print(f"flight ({rec['pattern']} x{rec['N_C']}, {rec['V_D']:.0f} m/s, {len(rec['mode'])} ticks, {rec['n_g']} before the boundary): "
               f"largest position difference torch replay vs the filter in flight {err:.2e} m; log-factors up to {np.abs(rec['m']).max():.2f}; "
               f"{time.time() - t0:.0f} s")

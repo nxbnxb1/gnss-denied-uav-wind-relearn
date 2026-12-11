@@ -1,19 +1,27 @@
-"""The AI extension: a small recurrent network that TUNES the navigation filter. It estimates nothing itself.
+"""The AI extension: a small recurrent network next to the navigation filter. It does two things:
 
-The filter (sim/nav.py) keeps estimating attitude, velocity, position, sensor biases and wind with unchanged
-equations. Every 2 s the network reads a summary of the last 2 s (accelerometer, gyro, the filter's innovations,
-whether GNSS is there, air-relative speed, time without GNSS) and sets three numbers for the next 2 s: the process
-noise of attitude, of velocity and of wind, each as a factor between 1/10 and 10 on the EK3 default. An untrained
-network gives factor 1 three times, i.e. exactly the default filter.
+  1. it TUNES the filter: every 2 s it sets the process noise of attitude, of velocity and of wind, each as a factor
+     between 1/10 and 10 on the EK3 default;
+  2. without GNSS it also says how the wind has CHANGED in the last 2 s: a step of at most D_MAX m/s per axis, given in
+     the heading frame (forward, right), that is added to the filter's wind states. The filter's own wind model
+     assumes that the wind does not change on average; the network supplies that missing mean change. With GNSS this
+     output is not used (GNSS lets the filter see the wind itself).
+
+The filter (sim/nav.py) keeps its equations. In the filter the AI works on, the drag scale (true drag / model drag,
+body x and y) is an estimated state from the moment the AI is switched on (sim/flight.py, K_SIGMA).
+Every 2 s the network reads a summary of the last 2 s (accelerometer, gyro, the filter's innovations, whether GNSS
+is there, air-relative velocity and ground velocity as the filter sees them, time without GNSS). An untrained
+network gives factor 1 three times and a wind step of zero, i.e. the filter runs as without it.
 
 It is switched on when the GNSS loss is noticed (first GNSS fix after the outage) and stays on in blind flight.
 Training (scripts/train_ai.py): Dryden wind only. The filter is re-implemented here in PyTorch (same equations,
 checked against sim/nav.py to round-off) so that the gradient of the blind position error with respect to the
 network can be computed through the filter. A recorded flight is replayed: the sensor data of the blind part were
-recorded with the default filter in the control loop (open-loop approximation, stated in the report).
+recorded with the default filter in the control loop (open-loop approximation, stated in the report). The true wind
+of the simulation is used as a training label only (never as an input, never in flight).
 Fine-tuning in flight (Tuner.finetune): while GNSS is there the vehicle hides GNSS from itself on recorded
-windows, compares the resulting position with GNSS and takes a few gradient steps on the output layer. The change
-is kept only if it does not make windows that were not used for the steps worse.
+windows, compares the resulting position with GNSS and takes a few gradient steps on the output layer (noise
+factors and wind step). The change is kept only if it does not make windows that were not used for the steps worse.
 All numbers below are own design choices.
 """
 import copy
@@ -25,12 +33,14 @@ from . import nav, quad
 TICK = 10                       # IMU samples (50 Hz) per 0.2 s tick
 BLOCK = 10                      # ticks per decision of the network (2 s)
 DT2 = 0.02                      # s, IMU sample period
-N_F, N_H = 14, 32               # inputs and hidden units of the network
+N_F, N_H = 18, 32               # inputs and hidden units of the network
+D_MAX = 0.3                     # m/s, largest wind step per axis and decision (2 s) the network can give
+W_LOSS = 0.3                    # weight of the wind error [m/s] next to the position drift [m/s] in the training loss
 M_MAX = float(np.log(10.0))     # the factors stay within 1/10 .. 10
 SNAP = 50                       # ticks (10 s) between stored filter states (fine-tuning windows start there)
 FT_GNSS, FT_HIDE = 50, 150      # fine-tuning window: 10 s with GNSS, then 30 s with GNSS hidden
 FT_T = (50, 100, 150)           # hidden ticks at which the position is compared with GNSS
-FT_MAX_WIN, FT_STEPS, FT_LR = 16, 3, 3e-3
+FT_MAX_WIN, FT_STEPS, FT_LR = 16, 6, 3e-3
 TRAIN_BLIND = 150.0             # s of blind flight in a training flight
 LOSS_T = (30.0, 60.0, 90.0, 120.0, 150.0)   # blind times at which the position error is penalised
 GRAD_TICKS = 250                # gradient is taken through the last 50 s before the boundary and the blind part (memory)
@@ -38,7 +48,7 @@ Q0 = np.array([nav.Q_ATT, nav.Q_VEL, nav.Q_WIND])   # EK3 defaults, per sqrt(sec
 N = nav.N
 
 
-def _features(sa, saa, sw, sww, n, sd, sdd, smm, nd, ng, sgv, sgp, un, nb, xp):
+def _features(sa, saa, sw, sww, n, sd, sdd, smm, nd, ng, sgv, sgp, un, nb, uxy, vxy, xp):
     """Network input from the sums of one block. Works on numpy arrays (last axis) and on torch tensors (batch first)."""
     sq = xp.sqrt
     ma = sa / n
@@ -47,7 +57,7 @@ def _features(sa, saa, sw, sww, n, sd, sdd, smm, nd, ng, sgv, sgp, un, nb, xp):
     gy = sq(xp.clip(gy, 0.0, None)) if xp is np else sq(xp.clamp(gy, min=0.0))
     g1 = xp.maximum(ng, xp.ones_like(ng))
     parts = [ma / 5.0, sda, gy / 0.1, sd / nd / 0.5, sq(sdd / nd) / 0.5, sq(smm / nd) / 0.05, ng / BLOCK,
-             sq(sgv / g1) / 0.3, sq(sgp / g1), un / 10.0, xp.minimum(nb * 0.002, 3.0 * xp.ones_like(nb))]
+             sq(sgv / g1) / 0.3, sq(sgp / g1), un / 10.0, xp.minimum(nb * 0.002, 3.0 * xp.ones_like(nb)), uxy / 10.0, vxy / 10.0]
     f = np.concatenate(parts, -1) if xp is np else xp.cat(parts, -1)
     return np.clip(f, -10.0, 10.0) if xp is np else xp.clamp(f, -10.0, 10.0)
 
@@ -59,12 +69,13 @@ def make_net():
     class Net(nn.Module):
         def __init__(self):
             super().__init__()
-            self.gru, self.head = nn.GRUCell(N_F, N_H), nn.Linear(N_H, 3)
-            nn.init.zeros_(self.head.weight); nn.init.zeros_(self.head.bias)   # start as the default filter
+            self.gru, self.head = nn.GRUCell(N_F, N_H), nn.Linear(N_H, 5)
+            nn.init.zeros_(self.head.weight); nn.init.zeros_(self.head.bias)   # start without any effect on the filter
 
         def forward(self, f, h):
             h = self.gru(f, h)
-            return M_MAX * torch.tanh(self.head(h)), h
+            o = torch.tanh(self.head(h))
+            return M_MAX * o[:, 0:3], D_MAX * o[:, 3:5], h                    # log noise factors, wind step, memory
 
     return Net().double()
 
@@ -207,7 +218,8 @@ def replay(net, d, grad_from=0, grad=True):
     d: x0 (B,N), P0, R0, imu (B,T,10,6), mag (B,T,2), mode (B,T), gnss (B,T,6), baro (B,T), optionally h0, m0, nb0.
     mode per tick: 0 GNSS update, 1 height update after the drag update (GNSS hidden / boundary tick),
     2 height update before the drag update (blind leg), 3 nothing (padding: the state is held).
-    Returns the horizontal position estimate at the end of every tick (B,T,2) and the log-factors used (B,T,3)."""
+    Returns the horizontal position estimate at the end of every tick (B,T,2), the log-factors used (B,T,3) and
+    the wind estimate at the end of every tick (B,T,2)."""
     import torch
     x, P, R = d["x0"], d["P0"], d["R0"]
     B, T = d["mode"].shape
@@ -218,7 +230,7 @@ def replay(net, d, grad_from=0, grad=True):
     has = np.stack([(d["mode"].numpy() == j).any(0) for j in range(4)], 1)
     Qd = _qd(m)
     acc = None
-    pos, ms = [], []
+    pos, ms, ws = [], [], []
     for t in range(T):
         with torch.set_grad_enabled(grad and t >= grad_from):
             md = d["mode"][:, t]
@@ -256,20 +268,27 @@ def replay(net, d, grad_from=0, grad=True):
                 k3 = md == 3
                 x, P, R = torch.where(k3[:, None], xs, x), torch.where(k3[:, None, None], Ps, P), torch.where(k3[:, None, None], Rs, R)
             nb = nb + ((md == 1) | (md == 2))[:, None].double()
-            pos.append(x[:, 6:8]); ms.append(m)
+            pos.append(x[:, 6:8]); ms.append(m); ws.append(x[:, 15:17])
             if (t + 1) % BLOCK == 0:
                 if net is not None:
                     with torch.no_grad():
                         vw = x[:, 3:6] - torch.cat([x[:, 15:17], torch.zeros_like(x[:, 0:1])], 1)
                         u = (R.transpose(1, 2) @ vw[:, :, None])[:, :, 0]
                         un = torch.sqrt((u * u).sum(1, keepdim=True))
+                        psi = torch.atan2(R[:, 1, 0], R[:, 0, 0])
+                        cs, sn = torch.cos(psi)[:, None], torch.sin(psi)[:, None]
+                        vx, vy = x[:, 3:4], x[:, 4:5]
+                        vxy = torch.cat([cs * vx + sn * vy, -sn * vx + cs * vy], 1)          # ground velocity, heading frame
                         n_i, n_d = float(BLOCK * TICK), float(BLOCK * 2)
                         f = _features(acc["sa"], acc["saa"], acc["sw"], acc["sww"], n_i, acc["sd"], acc["sdd"], acc["smm"], n_d,
-                                      acc["ng"], acc["sgv"], acc["sgp"], un, nb, torch)
-                    m, h = net(f, h)
+                                      acc["ng"], acc["sgv"], acc["sgp"], un, nb, u[:, 0:2], vxy, torch)
+                    m, dw, h = net(f, h)
                     Qd = _qd(m)
+                    dw = dw * ((md == 1) | (md == 2))[:, None].double()                    # wind step: only without GNSS
+                    x = torch.cat([x[:, 0:15], x[:, 15:16] + cs * dw[:, 0:1] - sn * dw[:, 1:2],
+                                   x[:, 16:17] + sn * dw[:, 0:1] + cs * dw[:, 1:2], x[:, 17:]], 1)
                 acc = None
-    return torch.stack(pos, 1), torch.stack(ms, 1)
+    return torch.stack(pos, 1), torch.stack(ms, 1), torch.stack(ws, 1)
 
 
 def drift_loss(pos, ref, i0, ticks):
@@ -290,13 +309,14 @@ def drift_loss(pos, ref, i0, ticks):
 # in flight (numpy filter in the loop)
 class Tuner:
     """Runs next to ONE filter from the moment the AI is switched on: records the sensor data, and (if a network is
-    given) sets the filter's three process-noise values every 2 s. Without a network it only records."""
+    given) every 2 s sets the filter's three process-noise values and, without GNSS, adds the wind step.
+    Without a network it only records."""
 
     def __init__(self, net, ekf, sig_baro, seed):
         self.net, self.sig_baro = net, sig_baro
         self.rng = np.random.default_rng([4242, int(seed)])                # own stream: the filter sensors are untouched
         self.h, self.m, self.nb, self.n = np.zeros(N_H), np.zeros(3), 0, 0
-        self.rec = {k: [] for k in ("imu", "mag", "mode", "gnss", "baro", "truth", "est", "m")}
+        self.rec = {k: [] for k in ("imu", "mag", "mode", "gnss", "baro", "truth", "est", "m", "west", "wtrue")}
         self.cur_imu, self.cur_mag, self.snaps = [], [], []
         self._reset()
         self._snap(ekf)
@@ -332,8 +352,9 @@ class Tuner:
         self.cur_mag.append(z_mag)
         a["sd"] += ekf.inn_drag; a["sdd"] += float(ekf.inn_drag @ ekf.inn_drag); a["smm"] += ekf.inn_mag ** 2; a["nd"] += 1
 
-    def tick(self, ekf, mode, pg, vg, z_baro, p_true):
-        """End of a 0.2 s tick. mode 0: GNSS was fused (pg, vg); 1 or 2: no GNSS, the barometer height z_baro was fused."""
+    def tick(self, ekf, mode, pg, vg, z_baro, p_true, w_true=None):
+        """End of a 0.2 s tick. mode 0: GNSS was fused (pg, vg); 1 or 2: no GNSS, the barometer height z_baro was fused.
+        p_true and w_true (true position and wind) are only stored as labels for training and for the figures."""
         a, r = self.a, self.rec
         if mode == 0:
             a["ng"] += 1; a["sgv"] += float(ekf.inn_gnss[3:5] @ ekf.inn_gnss[3:5]); a["sgp"] += float(ekf.inn_gnss[0:2] @ ekf.inn_gnss[0:2])
@@ -344,19 +365,27 @@ class Tuner:
             r["gnss"].append(np.zeros(6))
         r["imu"].append(np.array(self.cur_imu)); r["mag"].append(np.array(self.cur_mag)); r["mode"].append(mode)
         r["baro"].append(z_baro); r["truth"].append(np.array(p_true[:2])); r["est"].append(ekf.x[6:8].copy()); r["m"].append(self.m.copy())
+        r["west"].append(ekf.x[15:17].copy()); r["wtrue"].append(np.zeros(2) if w_true is None else np.array(w_true[:2]))
         self.cur_imu, self.cur_mag = [], []
         self.n += 1
         if self.n % BLOCK == 0:
             if self.net is not None:
                 import torch
                 u = ekf.R.T @ (ekf.x[3:6] - np.array([ekf.x[15], ekf.x[16], 0.0]))
+                psi = nav.yaw_of(ekf.R)
+                cs, sn = np.cos(psi), np.sin(psi)
+                vxy = np.array([cs * ekf.x[3] + sn * ekf.x[4], -sn * ekf.x[3] + cs * ekf.x[4]])
                 f = _features(a["sa"], a["saa"], a["sw"], np.array([a["sww"]]), float(a["n"]), a["sd"], np.array([a["sdd"]]),
                               np.array([a["smm"]]), float(a["nd"]), np.array([float(a["ng"])]), np.array([a["sgv"]]),
-                              np.array([a["sgp"]]), np.array([np.sqrt(u @ u)]), np.array([float(self.nb)]), np)
+                              np.array([a["sgp"]]), np.array([np.sqrt(u @ u)]), np.array([float(self.nb)]), u[:2], vxy, np)
                 with torch.no_grad():
-                    m, h = self.net(torch.from_numpy(f)[None], torch.from_numpy(self.h)[None])
+                    m, dw, h = self.net(torch.from_numpy(f)[None], torch.from_numpy(self.h)[None])
                 self.m, self.h = m[0].numpy().copy(), h[0].numpy().copy()
                 self.apply(ekf)
+                if mode != 0:                                              # wind step: only without GNSS
+                    dw = dw[0].numpy()
+                    ekf.x[15] += cs * dw[0] - sn * dw[1]
+                    ekf.x[16] += sn * dw[0] + cs * dw[1]
             self._reset()
         if mode == 0 and self.n % SNAP == 0:
             self._snap(ekf)
@@ -365,7 +394,8 @@ class Tuner:
         r, s = self.rec, self.snaps[0]
         return dict(imu=np.array(r["imu"], dtype), mag=np.array(r["mag"], dtype), mode=np.array(r["mode"], np.int8),
                     gnss=np.array(r["gnss"], dtype), baro=np.array(r["baro"], dtype), truth=np.array(r["truth"], dtype),
-                    est=np.array(r["est"]), m=np.array(r["m"]), x0=s["x"], P0=s["P"], R0=s["R"])
+                    est=np.array(r["est"]), m=np.array(r["m"]), west=np.array(r["west"]), wtrue=np.array(r["wtrue"], dtype),
+                    x0=s["x"], P0=s["P"], R0=s["R"])
 
     def finetune(self):
         """Gradient steps on the output layer from windows of this flight's own GNSS-zone data. Returns a report dict."""
@@ -388,7 +418,7 @@ class Tuner:
                         gnss=sl("gnss"), baro=sl("baro"), mode=mode)
 
         def loss(net, b, grad):
-            pos, _ = replay(net, b, grad=grad)
+            pos, _, _ = replay(net, b, grad=grad)
             i0 = torch.full((pos.shape[0],), FT_GNSS - 1, dtype=torch.long)
             return drift_loss(pos, b["gnss"][:, :, 0:2], i0, FT_T).mean()
 
