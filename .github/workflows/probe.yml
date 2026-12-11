@@ -2,6 +2,10 @@ name: probe
 # Probe, separate from the final grid: a few short flights to test a hypothesis (scripts/probe_ladder.py).
 on:
   workflow_dispatch:
+    inputs:
+      probe:
+        description: Which probe (ladder or entry)
+        default: ladder
 permissions:
   contents: read
 env:
@@ -9,7 +13,7 @@ env:
 jobs:
   fig:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,7 +35,7 @@ jobs:
           path: data/wind/hartheim
           key: wind-v2-hartheim-none
           restore-keys: wind-v2-hartheim-
-      - run: set -o pipefail; python scripts/probe_ladder.py --wind data/wind --out fig/ladder | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: set -o pipefail; python scripts/probe_ladder.py --wind data/wind --probe ${{ inputs.probe }} --out fig/${{ inputs.probe }} | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: probe

@@ -12,7 +12,13 @@ pattern) fly the blind leg in seven ways that differ only in the filter:
   ai        the AI module of 2026-12-10 (models/tuner_2026-12-10.pt), fine-tuned in flight
 Questions: does the wind estimate of the default filter make up for the wrong drag scale (wind against wind+k)?
 What is the real ceiling of each arm (all)? Is the filter too stiff on the wind in blind flight (qw10, qw30)?
-Usage: python scripts/probe_ladder.py --wind data/wind --out probe/ladder"""
+
+Second probe (--probe entry): which part of the state at the boundary matters. Starting from "true wind + true drag
+scale", one group of states is made true at a time (accelerometer bias; attitude = tilt and heading; velocity; gyro
+and heading bias), and starting from "everything true" one group is left as the filter has it. One more leg has
+everything true at the boundary but estimates wind and drag scale itself (what a perfect calibration before the
+boundary would give without any oracle in blind flight).
+Usage: python scripts/probe_ladder.py --wind data/wind --out probe/ladder [--probe entry]"""
 import argparse
 import json
 import multiprocessing as mp
@@ -31,31 +37,50 @@ PATTERN, N_C, V_D, T_APP = "circle", 2, flight.V_HI, 60.0
 WAYS = (("default", "default filter", "#3d405b", "-"), ("wind", "true wind given", "#8d99ae", ":"),
         ("wind+k", "true wind + true drag scale", "#e9c46a", "-"), ("all", "everything true at the boundary (ceiling)", "#111111", "--"),
         ("qw10", "wind noise x10", "#e07a5f", "-"), ("qw30", "wind noise x30", "#b23a48", "-"), ("ai", "AI module (2026-12-10)", "#2a9d8f", "-"))
+# flags of a way: wind, k (true wind / drag scale), bias, att, vel, gb (true at the boundary), qw10, qw30, ai
+FLAGS = {"default": "", "wind": "wind", "wind+k": "wind k", "all": "wind k bias att vel gb", "qw10": "qw10", "qw30": "qw30", "ai": "ai"}
+WAYS_ENTRY = (("wind+k", "true wind + true drag scale (start)", "#e9c46a", "-", "wind k"),
+              ("+bias", "start + true accelerometer bias", "#e07a5f", "-", "wind k bias"),
+              ("+att", "start + true attitude (tilt, heading)", "#1982c4", "-", "wind k att"),
+              ("+vel", "start + true velocity", "#2a9d8f", "-", "wind k vel"),
+              ("+gb", "start + true gyro and heading bias", "#9b5de5", "-", "wind k gb"),
+              ("all-bias", "ceiling without the true accelerometer bias", "#e07a5f", "--", "wind k att vel gb"),
+              ("all-att", "ceiling without the true attitude", "#1982c4", "--", "wind k bias vel gb"),
+              ("all-vel", "ceiling without the true velocity", "#2a9d8f", "--", "wind k bias att gb"),
+              ("all-gb", "ceiling without the true gyro and heading bias", "#9b5de5", "--", "wind k bias att vel"),
+              ("all", "everything true at the boundary (ceiling)", "#111111", "--", "wind k bias att vel gb"),
+              ("entry", "boundary state true, wind and drag scale estimated", "#b23a48", ":", "bias att vel gb"),
+              ("default", "default filter", "#3d405b", "-", ""))
 ARMS = (("straight", "S0a"), ("pattern", "S1a"))
 _A = {}
 
 
-def make_filter(way, st, wind, truth, ai_method):
-    if way == "ai":
+def make_filter(flags, st, wind, truth, ai_method):
+    f = set(flags.split())
+    if "ai" in f:
         e, tuner, _ = flight.configure(ai_method, st, wind)
         return e, tuner
     e = st["ekf"].copy()
     e.t = st["t_h"]
-    if way in ("wind", "wind+k", "all"):
+    q, s = st["q"], st["sensors"]
+    if "wind" in f:
         e.wind_truth = wind
         e.fix(nav.IW, wind(e.t)[:2])
-    if way in ("wind+k", "all"):
+    if "k" in f:
         e.fix(nav.IK, truth.k)
-    if way == "all":
-        q, s = st["q"], st["sensors"]
+    if "att" in f:
         e.R = q.R.copy()
         e.fix(nav.ITH, 0.0)
+    if "vel" in f:
         e.fix(nav.IV3, q.v)
+    if "bias" in f:
         e.fix(nav.IBA, s.ba)
+    if "gb" in f:
         e.fix(nav.IBG, s.bg)
         e.fix(nav.IMAG, s.bmag)
-    if way in ("qw10", "qw30"):
-        e.q_wind = nav.Q_WIND * float(way[2:])
+    for m in (10, 30):
+        if f"qw{m}" in f:
+            e.q_wind = nav.Q_WIND * m
     return e, None
 
 
@@ -76,8 +101,8 @@ def fly(cid):
     st0 = flight.straight_arm(V_D, truth, wind, flight._branch(lead), st1["n_steps"], st1["k_rec"])
     out = dict(case=c, k_true=truth.k.tolist(), legs={})
     for (arm, ai_method), st in zip(ARMS, (st0, st1)):
-        for way, *_ in WAYS:
-            ekf, tuner = make_filter(way, st, wind, truth, ai_method)
+        for way, *rest in _A["ways"]:
+            ekf, tuner = make_filter(rest[3], st, wind, truth, ai_method)
             q, s = st["q"], st["sensors"]
             entry = dict(wind=float(np.linalg.norm(ekf.x[nav.IW] - wind(st["t_h"])[:2])), k=float(np.abs(ekf.x[nav.IK] / truth.k - 1).max()),
                          bias=float(np.linalg.norm(ekf.x[nav.IBM] - s.ba[:2])), tilt=nav.att_error(ekf.R, q.R)[0], yaw=nav.att_error(ekf.R, q.R)[1],
@@ -105,12 +130,14 @@ if __name__ == "__main__":
     ap.add_argument("--wind", default="data/wind")
     ap.add_argument("--model", default="models/tuner_2026-12-10.pt")
     ap.add_argument("--out", default="probe/ladder")
+    ap.add_argument("--probe", default="ladder", choices=("ladder", "entry"))
     a = ap.parse_args()
-    _A.update(wind=a.wind, model=a.model)
+    WAYS = WAYS_ENTRY if a.probe == "entry" else tuple(w + (FLAGS[w[0]],) for w in WAYS)
+    _A.update(wind=a.wind, model=a.model, ways=WAYS)
     with mp.Pool(3) as pool:
         R = pool.map(fly, CASES)
     out = pathlib.Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
-    L = [f"# Probe: what limits the blind leg ({PATTERN} x{N_C}, run-up {T_APP:.0f} s, blind at {V_D:.0f} m/s)", "",
+    L = [f"# Probe '{a.probe}': what limits the blind leg ({PATTERN} x{N_C}, run-up {T_APP:.0f} s, blind at {V_D:.0f} m/s)", "",
          "Three single flights, one per wind case. A probe to test hypotheses, NOT a result of the study: with three flights",
          "only large and consistent differences mean anything.", ""]
     rows = ["case,arm,way,L100,L200,along60,across60,wind_err_0_60,follow,entry_wind,entry_k,entry_bias,entry_tilt,entry_yaw,entry_vel"]
@@ -139,17 +166,17 @@ if __name__ == "__main__":
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     plt.rcParams.update({"font.size": 9.5, "axes.spines.top": False, "axes.spines.right": False})
-    fig, ax = plt.subplots(3, 4, figsize=(20, 12), gridspec_kw=dict(hspace=0.5, wspace=0.24, left=0.045, right=0.99, top=0.9, bottom=0.11))
+    fig, ax = plt.subplots(3, 4, figsize=(20, 12.5), gridspec_kw=dict(hspace=0.5, wspace=0.24, left=0.045, right=0.99, top=0.9, bottom=0.14))
     for i, r in enumerate(R):
         c = r["case"]
         for j, (arm, _) in enumerate(ARMS):
             a_e, a_w = ax[i, j], ax[i, 2 + j]
             x_max = 1.1 * max(r["legs"][arm, w]["L100"] for w, *_ in WAYS)
-            for way, lab, col, ls in WAYS:
+            for way, lab, col, ls, _f in WAYS:
                 g = r["legs"][arm, way]
                 k = g["x"] <= x_max
                 a_e.plot(g["x"][k], g["err"][k], color=col, ls=ls, lw=1.6, label=lab)
-                if way in ("default", "qw10", "qw30", "ai"):
+                if way in ("default", "qw10", "qw30", "ai", "entry"):
                     a_w.plot(g["x"][k][12:-12], g["we_n"][k][12:-12], color=col, ls=ls, lw=1.6)
             g = r["legs"][arm, "default"]
             k = g["x"] <= x_max
