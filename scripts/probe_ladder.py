@@ -18,7 +18,13 @@ scale", one group of states is made true at a time (accelerometer bias; attitude
 and heading bias), and starting from "everything true" one group is left as the filter has it. One more leg has
 everything true at the boundary but estimates wind and drag scale itself (what a perfect calibration before the
 boundary would give without any oracle in blind flight).
-Usage: python scripts/probe_ladder.py --wind data/wind --out probe/ladder [--probe entry]"""
+
+Third probe (--probe best): what a perfect calibration before the boundary could give when nobody tells the filter
+the wind in blind flight. Boundary state true; then also the true drag scale; then also the true wind AT the
+boundary (the instantaneous one, or its mean over the last 60 s), after which the filter is on its own. Two more
+legs keep the filter's own state but shrink its errors of accelerometer bias, drag scale and wind at the boundary
+to one half and one quarter (how good the calibration has to be).
+Usage: python scripts/probe_ladder.py --wind data/wind --out probe/ladder [--probe entry|best]"""
 import argparse
 import json
 import multiprocessing as mp
@@ -51,6 +57,14 @@ WAYS_ENTRY = (("wind+k", "true wind + true drag scale (start)", "#e9c46a", "-", 
               ("all", "everything true at the boundary (ceiling)", "#111111", "--", "wind k bias att vel gb"),
               ("entry", "boundary state true, wind and drag scale estimated", "#b23a48", ":", "bias att vel gb"),
               ("default", "default filter", "#3d405b", "-", ""))
+WAYS_BEST = (("default", "default filter", "#3d405b", "-", ""),
+             ("a50", "default, errors of accel bias, drag scale, wind halved", "#e9c46a", "-", "a50"),
+             ("a25", "default, the same errors quartered", "#e07a5f", "-", "a25"),
+             ("entry", "boundary state true; wind and drag scale estimated", "#b23a48", ":", "bias att vel gb"),
+             ("entry+k", "boundary state + drag scale true; wind estimated", "#9b5de5", "-", "bias att vel gb k"),
+             ("best", "... + true wind at the boundary, then on its own", "#2a9d8f", "-", "bias att vel gb k w0"),
+             ("best60", "... + mean true wind of the last 60 s, then on its own", "#1982c4", "-", "bias att vel gb k wm"),
+             ("all", "everything true, true wind all the way (ceiling)", "#111111", "--", "wind k bias att vel gb"))
 ARMS = (("straight", "S0a"), ("pattern", "S1a"))
 _A = {}
 
@@ -78,6 +92,14 @@ def make_filter(flags, st, wind, truth, ai_method):
     if "gb" in f:
         e.fix(nav.IBG, s.bg)
         e.fix(nav.IMAG, s.bmag)
+    if "w0" in f:
+        e.fix(nav.IW, wind(e.t)[:2])
+    if "wm" in f:
+        e.fix(nav.IW, np.mean([wind(e.t - dt)[:2] for dt in np.arange(0.0, 60.0, 0.5)], 0))
+    for a in (50, 25):
+        if f"a{a}" in f:                                                   # shrink the filter's own errors, covariance untouched
+            for idx, tru in ((nav.IBA, s.ba), (nav.IK, truth.k), (nav.IW, wind(e.t)[:2])):
+                e.x[idx] = tru + a / 100 * (e.x[idx] - tru)
     for m in (10, 30):
         if f"qw{m}" in f:
             e.q_wind = nav.Q_WIND * m
@@ -130,9 +152,9 @@ if __name__ == "__main__":
     ap.add_argument("--wind", default="data/wind")
     ap.add_argument("--model", default="models/tuner_2026-12-10.pt")
     ap.add_argument("--out", default="probe/ladder")
-    ap.add_argument("--probe", default="ladder", choices=("ladder", "entry"))
+    ap.add_argument("--probe", default="ladder", choices=("ladder", "entry", "best"))
     a = ap.parse_args()
-    WAYS = WAYS_ENTRY if a.probe == "entry" else tuple(w + (FLAGS[w[0]],) for w in WAYS)
+    WAYS = {"entry": WAYS_ENTRY, "best": WAYS_BEST}.get(a.probe) or tuple(w + (FLAGS[w[0]],) for w in WAYS)
     _A.update(wind=a.wind, model=a.model, ways=WAYS)
     with mp.Pool(3) as pool:
         R = pool.map(fly, CASES)
@@ -176,7 +198,7 @@ if __name__ == "__main__":
                 g = r["legs"][arm, way]
                 k = g["x"] <= x_max
                 a_e.plot(g["x"][k], g["err"][k], color=col, ls=ls, lw=1.6, label=lab)
-                if way in ("default", "qw10", "qw30", "ai", "entry"):
+                if way in ("default", "qw10", "qw30", "ai", "entry", "best", "best60"):
                     a_w.plot(g["x"][k][12:-12], g["we_n"][k][12:-12], color=col, ls=ls, lw=1.6)
             g = r["legs"][arm, "default"]
             k = g["x"] <= x_max
