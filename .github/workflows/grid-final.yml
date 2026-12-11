@@ -130,7 +130,7 @@ jobs:
           path: models_in
       - run: |
           if python -c "import json,sys; sys.exit(0 if json.load(open('models_in/train_report.json'))['stop'] else 1)"; then
-            echo "training already stopped: nothing to do in this stage"; cp -r models_in models
+            echo "training already stopped: nothing to do in this stage"; mkdir -p models && cp -r models_in/. models/
           else
             python scripts/train_ai.py --data train --out models --resume models_in --hours ${{ inputs.train_hours }}
           fi
@@ -160,7 +160,7 @@ jobs:
           path: models_in
       - run: |
           if python -c "import json,sys; sys.exit(0 if json.load(open('models_in/train_report.json'))['stop'] else 1)"; then
-            echo "training already stopped: nothing to do in this stage"; cp -r models_in models
+            echo "training already stopped: nothing to do in this stage"; mkdir -p models && cp -r models_in/. models/
           else
             python scripts/train_ai.py --data train --out models --resume models_in --hours ${{ inputs.train_hours }}
           fi
