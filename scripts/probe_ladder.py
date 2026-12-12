@@ -30,7 +30,11 @@ everything true at the boundary (also drag scale and the wind at that moment), t
 noise is opened (x3, x10, x30, or set from how much the true wind changed in the last 120 s with GNSS), or the wind
 estimate is carried on along the trend of the last 60 s with GNSS (kept, or fading with a 60 s time constant).
 If the wind estimate does not follow the true wind even here, the inertial sensors do not hold the information.
-Usage: python scripts/probe_ladder.py --wind data/wind --out probe/ladder [--probe entry|best|follow]"""
+
+Step 0 of docs/DESIGN_AI_v2.md (--probe step0 --cases all): the reference without AI on all 15 measured wind cases.
+Default filter; the filter that also estimated the drag scale while GNSS was available ("calibrated", no oracle
+anywhere); both with the wind process noise opened in blind flight (x3, x10); and the AI module of 2026-12-10.
+Usage: python scripts/probe_ladder.py --wind data/wind --out probe/ladder [--probe entry|best|follow|step0] [--cases all]"""
 import argparse
 import json
 import multiprocessing as mp
@@ -80,6 +84,13 @@ WAYS_FOLLOW = (("best", "perfect at the boundary, default wind noise", "#3d405b"
                ("trend", "... wind carried on along the trend of the last 60 s", "#2a9d8f", "-", _B + " trend"),
                ("trend60", "... the same trend, fading (60 s)", "#1982c4", "-", _B + " trendfade"),
                ("all", "true wind all the way (ceiling)", "#111111", "--", "wind k bias att vel gb"))
+WAYS_STEP0 = (("default", "default filter", "#3d405b", "-", ""),
+              ("qw3", "default, wind noise x3", "#8d99ae", "-", "qw3"),
+              ("qw10", "default, wind noise x10", "#8d99ae", ":", "qw10"),
+              ("cal", "calibrated (drag scale estimated with GNSS)", "#e07a5f", "-", "kd"),
+              ("cal+qw3", "calibrated, wind noise x3", "#2a9d8f", "-", "kd qw3"),
+              ("cal+qw10", "calibrated, wind noise x10", "#1982c4", "-", "kd qw10"),
+              ("ai", "AI module (2026-12-10)", "#9b5de5", "-", "ai"))
 ARMS = (("straight", "S0a"), ("pattern", "S1a"))
 _A = {}
 
@@ -89,7 +100,7 @@ def make_filter(flags, st, wind, truth, ai_method):
     if "ai" in f:
         e, tuner, _ = flight.configure(ai_method, st, wind)
         return e, tuner
-    e = st["ekf"].copy()
+    e = st["kd" if "kd" in f else "ekf"].copy()
     e.t = st["t_h"]
     q, s = st["q"], st["sensors"]
     if "wind" in f:
@@ -184,15 +195,18 @@ if __name__ == "__main__":
     ap.add_argument("--wind", default="data/wind")
     ap.add_argument("--model", default="models/tuner_2026-12-10.pt")
     ap.add_argument("--out", default="probe/ladder")
-    ap.add_argument("--probe", default="ladder", choices=("ladder", "entry", "best", "follow"))
+    ap.add_argument("--probe", default="ladder", choices=("ladder", "entry", "best", "follow", "step0"))
+    ap.add_argument("--cases", default="three", choices=("three", "all"))
     a = ap.parse_args()
-    WAYS = {"entry": WAYS_ENTRY, "best": WAYS_BEST, "follow": WAYS_FOLLOW}.get(a.probe) or tuple(w + (FLAGS[w[0]],) for w in WAYS)
+    WAYS = {"entry": WAYS_ENTRY, "best": WAYS_BEST, "follow": WAYS_FOLLOW, "step0": WAYS_STEP0}.get(a.probe) or tuple(w + (FLAGS[w[0]],) for w in WAYS)
     _A.update(wind=a.wind, model=a.model, ways=WAYS)
-    with mp.Pool(3) as pool:
-        R = pool.map(fly, CASES)
+    if a.cases == "all":
+        CASES = tuple(c["id"] for c in json.loads((ROOT / "config" / "wind_cases.json").read_text())["cases"])
+    with mp.Pool(4) as pool:
+        R = pool.map(fly, CASES, chunksize=1)
     out = pathlib.Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
     L = [f"# Probe '{a.probe}': what limits the blind leg ({PATTERN} x{N_C}, run-up {T_APP:.0f} s, blind at {V_D:.0f} m/s)", "",
-         "Three single flights, one per wind case. A probe to test hypotheses, NOT a result of the study: with three flights",
+         f"{len(R)} single flights, one per wind case. A probe to test hypotheses, NOT a result of the study: with so few flights",
          "only large and consistent differences mean anything.", ""]
     rows = ["case,arm,way,L100,L200,along60,across60,wind_err_0_60,follow,entry_wind,entry_k,entry_bias,entry_tilt,entry_yaw,entry_vel"]
     for r in R:
@@ -209,12 +223,33 @@ if __name__ == "__main__":
                                                       round(g["werr60"], 3), round(g["follow"], 3), round(en["wind"], 3), round(en["k"], 4),
                                                       round(en["bias"], 4), round(en["tilt"], 3), round(en["yaw"], 3), round(en["vel"], 3))))
         L += ["", f"True wind in the first 120 s of the straight arm's first leg changed by {r['legs']['straight', WAYS[0][0]]['dw_true']:.2f} m/s (rms, 5 s means).", ""]
+    if len(R) > 3:                                                         # summary over the wind cases, paired with the first way
+        L += ["## Summary over the wind cases", "",
+              "Blind distance W = 100 m: median over the cases, and the paired difference to the first filter of the same arm",
+              "(median of the per-case difference in %, cases won).", "",
+              "| arm | filter | median distance [m] | median difference | cases won | median wind error, first 60 s [m/s] | median follow ratio |", "|---|---|---|---|---|---|---|"]
+        for arm, _ in ARMS:
+            base = np.array([r["legs"][arm, WAYS[0][0]]["L100"] for r in R])
+            for way, lab, *_ in WAYS:
+                v = np.array([r["legs"][arm, way]["L100"] for r in R])
+                d = 100 * (v / base - 1)
+                L.append(f"| {arm} | {lab} | {np.median(v):.0f} | {np.median(d):+.0f} % | {int((d > 0).sum())}/{len(R)} | "
+                         f"{np.nanmedian([r['legs'][arm, way]['werr60'] for r in R]):.2f} | {np.median([r['legs'][arm, way]['follow'] for r in R]):+.2f} |")
+        b0 = np.array([r["legs"]["straight", WAYS[0][0]]["L100"] for r in R])
+        L += ["", "Pattern arm against the straight arm's first filter (the baseline of the study):", "",
+              "| filter (pattern arm) | median difference | cases won |", "|---|---|---|"]
+        for way, lab, *_ in WAYS:
+            d = 100 * (np.array([r["legs"]["pattern", way]["L100"] for r in R]) / b0 - 1)
+            L.append(f"| {lab} | {np.median(d):+.0f} % | {int((d > 0).sum())}/{len(R)} |")
+        L.append("")
     L += ["Follow ratio: least-squares slope of the change of the wind estimate on the change of the true wind (5 s means, both axes,",
           "first 120 s of the leg): 1 = follows fully, 0 = does not follow. For the legs that are given the true wind it is 1 by construction.",
           "Position errors are counted from the boundary (the error already there is removed); the blind distance uses the full error, as in the study."]
     out.with_suffix(".md").write_text("\n".join(L) + "\n")
     out.with_suffix(".csv").write_text("\n".join(rows) + "\n")
     print("\n".join(L))
+    if len(R) > 3:
+        sys.exit(0)                                                        # the figure is drawn for three cases only
 
     import matplotlib
     matplotlib.use("Agg")

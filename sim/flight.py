@@ -14,7 +14,7 @@ import numpy as np
 
 from . import ai as ai_mod
 from . import quad
-from .nav import EKF, IBM, IK, IP, IV, IW, K_NOM, Sensors, att_error
+from .nav import EKF, IBM, IK, IP, IV, IW, K_NOM, N, Sensors, att_error
 from .wind import Wind, dryden
 
 DT = 0.01                    # s, truth and control step
@@ -50,6 +50,9 @@ V_BLIND = (2.0, 5.0, 8.0, V_HI)   # m/s, blind speeds of the grid; the proposed 
 #   S0n, S1n   as S0a, S1a without the fine-tuning in flight (shows what the fine-tuning adds)
 #   S0+w, S1+w ORACLE: default filter that is given the true wind at every step (upper bound, not a competitor)
 STRAIGHT = ("S0", "S0a", "S0n", "S0+w")
+K_SIGMA = 0.10               # standard deviation given to the drag scale when its estimation is switched on (design; the
+                             # airframe file states that the true drag is within 15 % of the model). Used by the "kd"
+                             # filter only, which no method of the grid flies (probes: scripts/probe_ladder.py)
 AI_METHODS = ("S0a", "S1a", "S0n", "S1n")
 
 
@@ -214,8 +217,9 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
     k_stop: from this step on, stop at the first 0.2 s tick at which the vehicle is across the boundary."""
     p_ref, v_ref, a_ref, psi_ref = ref
     q, c, sensors = st["q"], st["c"], st["sensors"]
-    main, aif, tuner = st["ekf"], st["ai"], st.get("tuner")
-    filters = (main, aif)
+    main, aif, kd, tuner = st["ekf"], st["ai"], st["kd"], st.get("tuner")
+    filters = (main, aif, kd)                                              # kd: default filter that estimates the drag scale from
+                                                                           # the moment the AI is switched on (probes only)
     c.hold_xy = p_ref is not None
     p0 = q.p[:2].copy()
     p_sp, v_sp, a_sp = np.array([0, 0, -ALT]), np.zeros(3), np.zeros(3)
@@ -268,6 +272,8 @@ def _advance(st, ref, wind, t0, boundary=None, k_rec=None, k_stop=None):
                         f.update_gnss(pg, vg)
                     if tuner is None and (k_rec == "gnss" and lost or k_rec not in (None, "gnss") and k >= k_rec):
                         tuner, k_first = ai_mod.Tuner(st["net"], aif, sensors.sig_baro, st["seed"]), k   # AI switched on
+                        ik = np.arange(N)[IK]
+                        kd.P[ik, ik] = K_SIGMA ** 2                        # kd: the drag scale becomes an estimated state
                     elif tuner is not None:
                         tuner.tick(aif, 0, pg, vg, None, q.p)
     else:
@@ -288,7 +294,7 @@ def lead_in(truth, wind, scale=1.0, T_lead=T_LEAD, net=None):
     pg, vg = sensors.gnss(q.p, q.v)
     R0 = sensors.initial_attitude(q.R)
     st = {"q": q, "c": quad.Controller(hold_xy=False), "sensors": sensors, "ekf": EKF(pg, vg, R0, scale),
-          "ai": EKF(pg, vg, R0, scale), "net": net, "seed": truth.seed, "t": T_LEAD_END - T_lead}
+          "ai": EKF(pg, vg, R0, scale), "kd": EKF(pg, vg, R0, scale), "net": net, "seed": truth.seed, "t": T_LEAD_END - T_lead}
     n = int(round(T_lead / DT))
     _advance(st, (None, np.tile(v0, (n, 1)), np.zeros((n, 2)), np.full(n, truth.psi_d)), wind, st["t"])
     st["t"] = T_LEAD_END
