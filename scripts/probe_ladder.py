@@ -208,7 +208,7 @@ if __name__ == "__main__":
                 rows.append(",".join(str(v) for v in (c["id"], arm, way, round(g["L100"], 1), round(g["L200"], 1), round(g["a60"], 2), round(g["c60"], 2),
                                                       round(g["werr60"], 3), round(g["follow"], 3), round(en["wind"], 3), round(en["k"], 4),
                                                       round(en["bias"], 4), round(en["tilt"], 3), round(en["yaw"], 3), round(en["vel"], 3))))
-        L += ["", f"True wind in the first 120 s of the straight arm's default leg changed by {r['legs']['straight', 'default']['dw_true']:.2f} m/s (rms, 5 s means).", ""]
+        L += ["", f"True wind in the first 120 s of the straight arm's first leg changed by {r['legs']['straight', WAYS[0][0]]['dw_true']:.2f} m/s (rms, 5 s means).", ""]
     L += ["Follow ratio: least-squares slope of the change of the wind estimate on the change of the true wind (5 s means, both axes,",
           "first 120 s of the leg): 1 = follows fully, 0 = does not follow. For the legs that are given the true wind it is 1 by construction.",
           "Position errors are counted from the boundary (the error already there is removed); the blind distance uses the full error, as in the study."]
@@ -232,7 +232,7 @@ if __name__ == "__main__":
                 a_e.plot(g["x"][k], g["err"][k], color=col, ls=ls, lw=1.6, label=lab)
                 if way in ("default", "qw3", "qw10", "qw30", "qvol", "trend", "trend60", "ai", "entry", "best", "best60"):
                     a_w.plot(g["x"][k][12:-12], g["we_n"][k][12:-12], color=col, ls=ls, lw=1.6)
-            g = r["legs"][arm, "default"]
+            g = max((r["legs"][arm, w] for w, *_ in WAYS if w != "all"), key=lambda g_: len(g_["x"]))   # longest leg without the oracle
             k = g["x"] <= x_max
             a_w.plot(g["x"][k][12:-12], g["wt_n"][k][12:-12], color="#1982c4", lw=2.4, alpha=0.55, label="true wind")
             a_e.axhline(50, color="#b23a48", ls="--", lw=1.0)
