@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: Which probe (ladder, entry or best)
+        description: Which probe (ladder, entry, best or follow)
         default: ladder
 permissions:
   contents: read

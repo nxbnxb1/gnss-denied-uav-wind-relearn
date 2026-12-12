@@ -24,7 +24,13 @@ the wind in blind flight. Boundary state true; then also the true drag scale; th
 boundary (the instantaneous one, or its mean over the last 60 s), after which the filter is on its own. Two more
 legs keep the filter's own state but shrink its errors of accelerometer bias, drag scale and wind at the boundary
 to one half and one quarter (how good the calibration has to be).
-Usage: python scripts/probe_ladder.py --wind data/wind --out probe/ladder [--probe entry|best]"""
+
+Fourth probe (--probe follow): can the filter see the wind change in blind flight at all? The most favourable case:
+everything true at the boundary (also drag scale and the wind at that moment), then no oracle. The wind process
+noise is opened (x3, x10, x30, or set from how much the true wind changed in the last 120 s with GNSS), or the wind
+estimate is carried on along the trend of the last 60 s with GNSS (kept, or fading with a 60 s time constant).
+If the wind estimate does not follow the true wind even here, the inertial sensors do not hold the information.
+Usage: python scripts/probe_ladder.py --wind data/wind --out probe/ladder [--probe entry|best|follow]"""
 import argparse
 import json
 import multiprocessing as mp
@@ -65,6 +71,15 @@ WAYS_BEST = (("default", "default filter", "#3d405b", "-", ""),
              ("best", "... + true wind at the boundary, then on its own", "#2a9d8f", "-", "bias att vel gb k w0"),
              ("best60", "... + mean true wind of the last 60 s, then on its own", "#1982c4", "-", "bias att vel gb k wm"),
              ("all", "everything true, true wind all the way (ceiling)", "#111111", "--", "wind k bias att vel gb"))
+_B = "bias att vel gb k w0"
+WAYS_FOLLOW = (("best", "perfect at the boundary, default wind noise", "#3d405b", "-", _B),
+               ("qw3", "... wind noise x3", "#e9c46a", "-", _B + " qw3"),
+               ("qw10", "... wind noise x10", "#e07a5f", "-", _B + " qw10"),
+               ("qw30", "... wind noise x30", "#b23a48", "-", _B + " qw30"),
+               ("qvol", "... wind noise from the last 120 s with GNSS", "#9b5de5", "-", _B + " qvol"),
+               ("trend", "... wind carried on along the trend of the last 60 s", "#2a9d8f", "-", _B + " trend"),
+               ("trend60", "... the same trend, fading (60 s)", "#1982c4", "-", _B + " trendfade"),
+               ("all", "true wind all the way (ceiling)", "#111111", "--", "wind k bias att vel gb"))
 ARMS = (("straight", "S0a"), ("pattern", "S1a"))
 _A = {}
 
@@ -100,7 +115,24 @@ def make_filter(flags, st, wind, truth, ai_method):
         if f"a{a}" in f:                                                   # shrink the filter's own errors, covariance untouched
             for idx, tru in ((nav.IBA, s.ba), (nav.IK, truth.k), (nav.IW, wind(e.t)[:2])):
                 e.x[idx] = tru + a / 100 * (e.x[idx] - tru)
-    for m in (10, 30):
+    if "qvol" in f:                                                        # random-walk rate that gives the change seen over 30 s
+        h = np.array([wind(e.t - dt)[:2] for dt in np.arange(0.0, 120.0, 1.0)])
+        e.q_wind = float(np.sqrt(np.mean((h[30:] - h[:-30]) ** 2)) / np.sqrt(30.0))
+    if "trend" in f or "trendfade" in f:
+        tt = np.arange(0.0, 60.0, 1.0)
+        h = np.array([wind(e.t - dt)[:2] for dt in tt])
+        slope = np.array([np.polyfit(-tt, h[:, j], 1)[0] for j in (0, 1)])    # m/s per s, least squares over the last 60 s
+        tau, t0, pred = (60.0 if "trendfade" in f else None), e.t, e.predict
+
+        def predict(a_m, w_m, dt, e=e, pred=pred):
+            pred(a_m, w_m, dt)
+            age = e.t - t0
+            if tau is not None:
+                e.x[nav.IW] += slope * np.exp(-age / tau) * dt
+            elif age < 120.0:                                              # a kept trend is not carried beyond 120 s
+                e.x[nav.IW] += slope * dt
+        e.predict = predict
+    for m in (3, 10, 30):
         if f"qw{m}" in f:
             e.q_wind = nav.Q_WIND * m
     return e, None
@@ -152,9 +184,9 @@ if __name__ == "__main__":
     ap.add_argument("--wind", default="data/wind")
     ap.add_argument("--model", default="models/tuner_2026-12-10.pt")
     ap.add_argument("--out", default="probe/ladder")
-    ap.add_argument("--probe", default="ladder", choices=("ladder", "entry", "best"))
+    ap.add_argument("--probe", default="ladder", choices=("ladder", "entry", "best", "follow"))
     a = ap.parse_args()
-    WAYS = {"entry": WAYS_ENTRY, "best": WAYS_BEST}.get(a.probe) or tuple(w + (FLAGS[w[0]],) for w in WAYS)
+    WAYS = {"entry": WAYS_ENTRY, "best": WAYS_BEST, "follow": WAYS_FOLLOW}.get(a.probe) or tuple(w + (FLAGS[w[0]],) for w in WAYS)
     _A.update(wind=a.wind, model=a.model, ways=WAYS)
     with mp.Pool(3) as pool:
         R = pool.map(fly, CASES)
@@ -198,7 +230,7 @@ if __name__ == "__main__":
                 g = r["legs"][arm, way]
                 k = g["x"] <= x_max
                 a_e.plot(g["x"][k], g["err"][k], color=col, ls=ls, lw=1.6, label=lab)
-                if way in ("default", "qw10", "qw30", "ai", "entry", "best", "best60"):
+                if way in ("default", "qw3", "qw10", "qw30", "qvol", "trend", "trend60", "ai", "entry", "best", "best60"):
                     a_w.plot(g["x"][k][12:-12], g["we_n"][k][12:-12], color=col, ls=ls, lw=1.6)
             g = r["legs"][arm, "default"]
             k = g["x"] <= x_max
